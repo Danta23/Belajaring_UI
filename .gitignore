@@ -38,3 +38,6 @@ packaging/**/src/
 # OS files
 .DS_Store
 Thumbs.db
+
+# Local editor preferences
+.vscode/settings.json
