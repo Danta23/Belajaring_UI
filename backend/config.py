@@ -44,6 +44,18 @@ def _parse_subnets(raw: str | None) -> List[str]:
     return cidrs
 
 
+def _parse_github_admin_ids(raw: str | None) -> List[str]:
+    admin_ids = set()
+    for value in (raw or "").split(","):
+        candidate = value.strip()
+        if not candidate:
+            continue
+        if not candidate.isdecimal() or int(candidate) < 1:
+            raise ValueError("NETMON_GITHUB_ADMIN_IDS must contain positive numeric GitHub IDs")
+        admin_ids.add(str(int(candidate)))
+    return sorted(admin_ids)
+
+
 class BackendSettings(BaseModel):
     """Runtime settings loaded from environment variables with safe defaults."""
 
@@ -133,6 +145,11 @@ class BackendSettings(BaseModel):
         default_factory=lambda: os.getenv(
             "NETMON_GITHUB_CALLBACK_URL",
             "http://127.0.0.1:8745/api/auth/github/callback",
+        )
+    )
+    github_admin_ids: List[str] = Field(
+        default_factory=lambda: _parse_github_admin_ids(
+            os.getenv("NETMON_GITHUB_ADMIN_IDS")
         )
     )
     email_verification_base_url: str = Field(

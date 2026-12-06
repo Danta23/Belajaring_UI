@@ -97,7 +97,13 @@ def _github_oauth_error_page(status_code: int = 400) -> HTMLResponse:
     )
 
 
-def _github_user(db: Session, provider_subject: str, login: str) -> User:
+def _github_user(
+    db: Session,
+    provider_subject: str,
+    login: str,
+    admin_ids: List[str],
+) -> User:
+    desired_role = "admin" if provider_subject in admin_ids else "user"
     user = (
         db.query(User)
         .filter(
@@ -107,6 +113,18 @@ def _github_user(db: Session, provider_subject: str, login: str) -> User:
         .first()
     )
     if user:
+        if user.is_active and user.role != desired_role:
+            previous_role = user.role
+            user.role = desired_role
+            db.commit()
+            record_audit_event(
+                db,
+                actor=user.username,
+                action="github_role_changed",
+                target_type="user",
+                target_id=str(user.id),
+                details={"old_role": previous_role, "new_role": desired_role},
+            )
         return user
 
     base_username = f"github-{login.lower()}"
@@ -125,7 +143,7 @@ def _github_user(db: Session, provider_subject: str, login: str) -> User:
         password_hash=hash_password(generate_opaque_token("disabled")),
         auth_provider="github",
         provider_subject=provider_subject,
-        role="user",
+        role=desired_role,
         is_active=True,
     )
     db.add(user)
@@ -290,7 +308,7 @@ def github_oauth_callback(
         logger.warning("GitHub OAuth callback failed while contacting GitHub")
         return _github_oauth_error_page(status_code=502)
 
-    user = _github_user(db, str(github_id), login)
+    user = _github_user(db, str(github_id), login, settings.github_admin_ids)
     if not user.is_active:
         flow.error = "inactive"
         db.commit()

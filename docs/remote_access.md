@@ -10,9 +10,10 @@ Create a GitHub OAuth App in **Settings → Developer settings → OAuth Apps**.
 NETMON_GITHUB_CLIENT_ID=your-oauth-app-client-id
 NETMON_GITHUB_CLIENT_SECRET=
 NETMON_GITHUB_CALLBACK_URL=http://127.0.0.1:8745/api/auth/github/callback
+NETMON_GITHUB_ADMIN_IDS=
 ```
 
-The backend exchanges GitHub's authorization code and requests only the `read:user` scope. It stores the GitHub account ID, not the OAuth access token. Keep the client secret only on the backend. Native startup scripts inherit exported environment variables and do not load `.env` automatically; container deployments should pass the variables through their protected environment configuration. Never commit the client secret.
+GitHub accounts are members by default. To grant admin privileges to specific accounts, set `NETMON_GITHUB_ADMIN_IDS` to a comma-separated list of their immutable numeric GitHub user IDs; do not use usernames or make every OAuth user an administrator. The backend exchanges GitHub's authorization code and requests only the `read:user` scope. It stores the GitHub account ID, not the OAuth access token. Keep the client secret only on the backend. Native startup scripts inherit exported environment variables and do not load `.env` automatically; container deployments should pass the variables through their protected environment configuration. Never commit the client secret.
 
 For a remote backend, set the callback URL to the backend's reachable HTTPS address and enter that exact URL in the GitHub OAuth App settings. The browser must be able to reach the callback, and the desktop client must be able to reach the backend API.
 

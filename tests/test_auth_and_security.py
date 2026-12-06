@@ -7,6 +7,9 @@ import json
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlsplit
 
+import pytest
+
+from backend.config import _parse_github_admin_ids
 from backend.models.orm import (
     ApplicationSession,
     Device,
@@ -27,6 +30,13 @@ def test_scrypt_password_hashing_and_verification():
     assert hashed.startswith("scrypt$16384$8$1$")
     assert verify_password("MySecureLANPass#2026", hashed) is True
     assert verify_password("wrong-password", hashed) is False
+
+
+def test_github_admin_ids_require_positive_numeric_ids():
+    assert _parse_github_admin_ids(" 12345,67890,12345 ") == ["12345", "67890"]
+    assert _parse_github_admin_ids("") == []
+    with pytest.raises(ValueError, match="positive numeric GitHub IDs"):
+        _parse_github_admin_ids("admin")
 
 
 def test_login_logout_and_session_revocation(temp_backend):
@@ -238,6 +248,19 @@ def test_github_oauth_sign_in_creates_and_reuses_account(temp_backend, monkeypat
     profile = client.get("/api/auth/me", headers=headers)
     assert profile.status_code == 200
     assert profile.json()["auth_provider"] == "github"
+    assert profile.json()["role"] == "user"
+
+    scope_update = {
+        "traffic_enabled": False,
+        "interface_name": "",
+        "capture_filter": "",
+        "authorized_subnets": [],
+    }
+    assert client.put(
+        "/api/traffic/scope",
+        headers=headers,
+        json=scope_update,
+    ).status_code == 403
 
     assert client.post(
         "/api/auth/github/poll",
@@ -248,6 +271,7 @@ def test_github_oauth_sign_in_creates_and_reuses_account(temp_backend, monkeypat
         json={"username": "github-netmonmember", "password": "not-a-password"},
     ).status_code == 401
 
+    app.state.settings.github_admin_ids = ["12345"]
     second_flow = client.post("/api/auth/github/start").json()
     second_state = parse_qs(urlsplit(second_flow["authorization_url"]).query)["state"][0]
     assert client.get(
@@ -260,8 +284,26 @@ def test_github_oauth_sign_in_creates_and_reuses_account(temp_backend, monkeypat
     )
     assert second_login.status_code == 200
     assert second_login.json()["username"] == "github-netmonmember"
+    second_headers = {
+        "Authorization": f"Bearer {second_login.json()['access_token']}"
+    }
+    promoted_profile = client.get("/api/auth/me", headers=second_headers)
+    assert promoted_profile.status_code == 200
+    assert promoted_profile.json()["role"] == "admin"
+    assert client.put(
+        "/api/traffic/scope",
+        headers=second_headers,
+        json=scope_update,
+    ).status_code == 200
     with app.state.db_manager.SessionLocal() as db:
         assert db.query(User).filter(User.auth_provider == "github").count() == 1
+        assert (
+            db.query(User)
+            .filter(User.auth_provider == "github")
+            .one()
+            .role
+            == "admin"
+        )
 
 
 def test_member_device_and_activity_data_is_private(temp_backend):
