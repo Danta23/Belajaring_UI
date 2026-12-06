@@ -8,7 +8,7 @@ import hmac
 import json
 import secrets
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Sequence
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -153,6 +153,32 @@ def record_audit_event(
     )
     db.add(entry)
     db.commit()
+
+
+def sync_github_user_role(db: Session, user: User, admin_ids: Sequence[str]) -> None:
+    """Apply the configured GitHub admin allowlist to one account."""
+    desired_role = "admin" if user.provider_subject in admin_ids else "user"
+    if user.role == desired_role:
+        return
+
+    previous_role = user.role
+    user.role = desired_role
+    db.commit()
+    record_audit_event(
+        db,
+        actor=user.username,
+        action="github_role_changed",
+        target_type="user",
+        target_id=str(user.id),
+        details={"old_role": previous_role, "new_role": desired_role},
+    )
+
+
+def sync_github_admin_roles(db: Session, admin_ids: Sequence[str]) -> None:
+    """Reconcile existing GitHub accounts with the configured admin allowlist."""
+    users = db.query(User).filter(User.auth_provider == "github").all()
+    for user in users:
+        sync_github_user_role(db, user, admin_ids)
 
 
 def ensure_default_admin(db: Session, username: str, password: str) -> User:

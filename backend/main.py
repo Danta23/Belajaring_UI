@@ -24,7 +24,11 @@ from backend.database import DatabaseManager, run_migrations
 from backend.discovery.engine import DiscoveryEngine
 from backend.integrations.host_metrics import HostMetricsCollector
 from backend.integrations.mqtt_bridge import MqttTelemetryBridge
-from backend.security.auth import authenticate_bearer_token, ensure_default_admin
+from backend.security.auth import (
+    authenticate_bearer_token,
+    ensure_default_admin,
+    sync_github_admin_roles,
+)
 from backend.services.agent_ingest import ingest_agent_telemetry
 from backend.services.scheduler import MonitoringScheduler
 from backend.traffic.tshark_service import TSharkService
@@ -45,6 +49,7 @@ def create_app(settings: Optional[BackendSettings] = None) -> FastAPI:
 
     with db_manager.SessionLocal() as db:
         ensure_default_admin(db, cfg.admin_username, cfg.admin_password)
+        sync_github_admin_roles(db, cfg.github_admin_ids)
 
     ws_hub = WebSocketHub()
     discovery_engine = DiscoveryEngine()

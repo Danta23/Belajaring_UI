@@ -9,9 +9,10 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from backend.config import _parse_github_admin_ids
+from backend.config import BackendSettings, _parse_github_admin_ids
 from backend.models.orm import (
     ApplicationSession,
+    AuditLog,
     Device,
     DnsStat,
     EventLog,
@@ -22,6 +23,7 @@ from backend.models.orm import (
     WebsiteVisit,
 )
 from backend.security.auth import hash_opaque_token, hash_password, verify_password
+from backend.main import create_app
 from backend.websocket.hub import WebSocketHub
 
 
@@ -37,6 +39,45 @@ def test_github_admin_ids_require_positive_numeric_ids():
     assert _parse_github_admin_ids("") == []
     with pytest.raises(ValueError, match="positive numeric GitHub IDs"):
         _parse_github_admin_ids("admin")
+
+
+def test_github_admin_allowlist_is_applied_when_backend_restarts(tmp_path):
+    settings = BackendSettings(
+        data_dir=tmp_path,
+        database_url=f"sqlite:///{tmp_path / 'netmon_test.db'}",
+        secret_key="test-secret-key-at-least-32-bytes-long-0123456789",
+        admin_username="admin",
+        admin_password="StrongAdminPassword!123",
+        github_admin_ids=[],
+        enable_background_workers=False,
+        mqtt_enabled=False,
+    )
+    first_app = create_app(settings)
+    with first_app.state.db_manager.SessionLocal() as db:
+        db.add(
+            User(
+                username="github-member",
+                password_hash="disabled",
+                auth_provider="github",
+                provider_subject="12345",
+                role="user",
+            )
+        )
+        db.commit()
+    first_app.state.db_manager.dispose()
+
+    settings.github_admin_ids = ["12345"]
+    restarted_app = create_app(settings)
+    with restarted_app.state.db_manager.SessionLocal() as db:
+        user = db.query(User).filter(User.provider_subject == "12345").one()
+        assert user.role == "admin"
+        assert (
+            db.query(AuditLog)
+            .filter(AuditLog.action == "github_role_changed")
+            .count()
+            == 1
+        )
+    restarted_app.state.db_manager.dispose()
 
 
 def test_login_logout_and_session_revocation(temp_backend):
