@@ -119,6 +119,10 @@ class SortableTable(QtWidgets.QTableWidget):
         self.columns = columns  # list of (key, header_label)
         self._rows_data: List[Dict[str, Any]] = []
         self.setHorizontalHeaderLabels([label for _, label in columns])
+        for index, (_key, label) in enumerate(columns):
+            header_item = self.horizontalHeaderItem(index)
+            if header_item:
+                header_item.setToolTip(label)
         self.setAlternatingRowColors(True)
         self.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
         self.setSelectionMode(QtWidgets.QAbstractItemView.SingleSelection)
@@ -142,6 +146,8 @@ class SortableTable(QtWidgets.QTableWidget):
                 text = fmts[key](raw, row) if key in fmts else ("" if raw is None else str(raw))
                 item = QtWidgets.QTableWidgetItem(text)
                 item.setData(QtCore.Qt.UserRole, r_idx)
+                if text:
+                    item.setToolTip(text)
                 if isinstance(raw, (int, float)):
                     item.setData(QtCore.Qt.EditRole, raw)
                 self.setItem(r_idx, c_idx, item)

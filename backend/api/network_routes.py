@@ -48,6 +48,7 @@ def get_overview(
     total = len(devices)
     online = sum(1 for d in devices if d.status == "online")
     offline = sum(1 for d in devices if d.status == "offline")
+    unknown_status = sum(1 for d in devices if d.status not in {"online", "offline"})
     newly_discovered = sum(1 for d in devices if d.is_new)
     unknown = sum(1 for d in devices if (d.custom_category or d.category) == "other")
 
@@ -94,6 +95,7 @@ def get_overview(
             "total_devices": total,
             "online_devices": online,
             "offline_devices": offline,
+            "unknown_status_devices": unknown_status,
             "newly_discovered": newly_discovered,
             "unknown_devices": unknown,
             "active_interfaces": ctx.get("interfaces", []),

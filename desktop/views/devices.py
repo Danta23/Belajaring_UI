@@ -9,6 +9,7 @@ from PyQt5 import QtGui, QtWidgets
 from desktop.client import NetmonApiClient, run_async
 from desktop.components import GlassCard, SortableTable
 from desktop.dialogs import AddDeviceDialog, PairAgentDialog
+from desktop.settings import DesktopSettings
 from desktop.themes.engine import ThemePalette
 from desktop.views.base import BaseView
 
@@ -33,8 +34,15 @@ DEVICE_COLUMNS = [
 class DevicesView(BaseView):
     """Centralized device inventory with sorting, filtering, pagination, and pairing."""
 
-    def __init__(self, api: NetmonApiClient, palette: ThemePalette, parent: Optional[QtWidgets.QWidget] = None) -> None:
+    def __init__(
+        self,
+        api: NetmonApiClient,
+        palette: ThemePalette,
+        parent: Optional[QtWidgets.QWidget] = None,
+        settings: Optional[DesktopSettings] = None,
+    ) -> None:
         super().__init__(api, palette, parent)
+        self.settings = settings or DesktopSettings()
         self._page = 1
         self._page_size = 50
         self._total = 0
@@ -116,6 +124,7 @@ class DevicesView(BaseView):
         self.tbl.setMinimumHeight(420)
         column_widths = {
             "display_name": 160,
+            "status": 85,
             "ipv4": 125,
             "device_model": 155,
             "os_name": 220,
@@ -125,10 +134,15 @@ class DevicesView(BaseView):
             "last_seen": 155,
             "mac_address": 145,
             "manufacturer": 130,
+            "latency_ms": 90,
+            "agent_paired": 90,
         }
         for index, (key, _label) in enumerate(DEVICE_COLUMNS):
             if key in column_widths:
                 self.tbl.setColumnWidth(index, column_widths[key])
+            self.tbl.setColumnHidden(
+                index, key not in self.settings.visible_device_columns
+            )
         self.tbl.row_activated.connect(lambda row: self.open_device_requested.emit(int(row["id"])))
         self.page_layout.addWidget(self.tbl, 1)
 
@@ -264,12 +278,29 @@ class DevicesView(BaseView):
 
     def _choose_columns(self) -> None:
         menu = QtWidgets.QMenu(self)
-        for idx, (_key, label) in enumerate(DEVICE_COLUMNS):
+        for idx, (key, label) in enumerate(DEVICE_COLUMNS):
             act = menu.addAction(label)
             act.setCheckable(True)
             act.setChecked(not self.tbl.isColumnHidden(idx))
-            act.triggered.connect(lambda checked, c=idx: self.tbl.setColumnHidden(c, not checked))
+            act.triggered.connect(
+                lambda checked, c=idx, column_key=key: self._set_column_visible(
+                    c, column_key, checked
+                )
+            )
         menu.exec_(QtGui.QCursor.pos())
+
+    def _set_column_visible(self, index: int, key: str, visible: bool) -> None:
+        self.tbl.setColumnHidden(index, not visible)
+        visible_keys = [
+            column_key
+            for column_index, (column_key, _) in enumerate(DEVICE_COLUMNS)
+            if not self.tbl.isColumnHidden(column_index)
+        ]
+        if not visible_keys:
+            self.tbl.setColumnHidden(index, False)
+            visible_keys = [key]
+        self.settings.visible_device_columns = visible_keys
+        self.settings.save()
 
     def _export(self, fmt: str) -> None:
         path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Export Devices", f"netmon_devices.{fmt}", f"*.{fmt}")

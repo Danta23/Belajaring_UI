@@ -28,6 +28,27 @@ def test_choose_columns_opens_menu_at_cursor(qapp, monkeypatch):
     view.close()
 
 
+def test_device_table_honors_saved_visible_columns(qapp, monkeypatch):
+    settings = DesktopSettings(
+        visible_device_columns=["display_name", "ipv4"]
+    )
+    monkeypatch.setattr(settings, "save", lambda: None)
+    view = DevicesView(
+        NetmonApiClient(),
+        build_palette(DesktopSettings(theme_mode="dark")),
+        settings=settings,
+    )
+
+    assert not view.tbl.isColumnHidden(0)
+    assert not view.tbl.isColumnHidden(2)
+    assert view.tbl.isColumnHidden(1)
+
+    view._set_column_visible(1, "status", True)
+
+    assert settings.visible_device_columns == ["display_name", "status", "ipv4"]
+    view.close()
+
+
 def test_inventory_formats_reported_and_inferred_os_versions():
     assert DevicesView._format_os_version(
         "macOS",

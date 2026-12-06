@@ -2,7 +2,7 @@
 
 ## GitHub member accounts
 
-The initial administrator account is configured with `NETMON_ADMIN_USERNAME` and `NETMON_ADMIN_PASSWORD`. Members use **Continue with GitHub** in the desktop sign-in dialog; the first successful authorization creates their account. Existing local administrator credentials continue to work.
+The initial administrator account is configured with `NETMON_ADMIN_USERNAME` and `NETMON_ADMIN_PASSWORD`. On macOS and Linux, the desktop supports both local Netmon username/password sign-in and **Continue with GitHub**. Local sign-in uses the Netmon account password, never the operating-system sudo password. On Windows, sign-in is GitHub-only. **Switch Account / Sign Out** revokes the active session before opening sign-in; canceling the switch closes the signed-out desktop session. A desktop session holds one account at a time, while the server may have multiple separately authorized accounts.
 
 Create a GitHub OAuth App in **Settings → Developer settings → OAuth Apps**. For a local backend, use `http://127.0.0.1:8745` as the application homepage and `http://127.0.0.1:8745/api/auth/github/callback` as the callback URL. Configure these values on the backend:
 
@@ -15,7 +15,7 @@ NETMON_GITHUB_ADMIN_IDS=
 
 When the native backend binds to a specific LAN address, it also listens on `127.0.0.1` for local callbacks such as this GitHub OAuth return. It does not bind to a wildcard interface.
 
-GitHub accounts are members by default. To grant admin privileges to specific accounts, set `NETMON_GITHUB_ADMIN_IDS` to a comma-separated list of their immutable numeric GitHub user IDs; do not use usernames or make every OAuth user an administrator. Existing GitHub accounts are reconciled to this allowlist on backend startup and GitHub sign-in, and role changes are audited. The backend exchanges GitHub's authorization code and requests only the `read:user` scope. It stores the GitHub account ID, not the OAuth access token. Keep the client secret only on the backend. Native startup scripts inherit exported environment variables and do not load `.env` automatically; container deployments should pass the variables through their protected environment configuration. Never commit the client secret.
+GitHub accounts are members by default. To grant admin privileges to specific accounts, set `NETMON_GITHUB_ADMIN_IDS` to a comma-separated list of their immutable numeric GitHub user IDs; do not use usernames or make every OAuth user an administrator. Switching accounts never grants administrator privileges automatically. Retrieve an account's public numeric ID with `gh api users/<username> --jq .id`. Existing GitHub accounts are reconciled to this allowlist on backend startup and GitHub sign-in, and role changes are audited. The backend exchanges GitHub's authorization code and requests only the `read:user` scope. It stores the GitHub account ID, not the OAuth access token. Keep the client secret only on the backend. Native startup scripts inherit exported environment variables and do not load `.env` automatically; container deployments should pass the variables through their protected environment configuration. Never commit the client secret.
 
 For a remote backend, set the callback URL to the backend's reachable HTTPS address and enter that exact URL in the GitHub OAuth App settings. The browser must be able to reach the callback, and the desktop client must be able to reach the backend API.
 

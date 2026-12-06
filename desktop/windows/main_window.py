@@ -98,9 +98,9 @@ class MainWindow(QtWidgets.QMainWindow):
         btn_search = QtWidgets.QPushButton("Search")
         btn_search.clicked.connect(self._run_global_search)
 
-        self.lbl_user = QtWidgets.QLabel(f"Signed in: {api.username or 'offline'}")
+        self.lbl_user = QtWidgets.QLabel(self._user_badge_text())
         self.lbl_user.setObjectName("MutedText")
-        btn_reconnect = QtWidgets.QPushButton("Switch Server / Sign Out")
+        btn_reconnect = QtWidgets.QPushButton("Switch Account / Sign Out")
         btn_reconnect.clicked.connect(self._reauthenticate)
 
         tb_l.addWidget(self.ed_global_search, 1)
@@ -117,7 +117,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.views: Dict[str, BaseView] = {
             "overview": OverviewView(api, self._palette),
-            "devices": DevicesView(api, self._palette),
+            "devices": DevicesView(api, self._palette, settings=settings),
             "discovery": DiscoveryView(api, self._palette),
             "traffic": TrafficView(api, self._palette),
             "app_analytics": ApplicationAnalyticsView(api, self._palette),
@@ -254,8 +254,14 @@ class MainWindow(QtWidgets.QMainWindow):
             self.settings.last_username = dlg.selected_username
             self.settings.verify_tls = dlg.selected_verify_tls
             self.settings.save()
-            self.lbl_user.setText(f"Signed in: {self.api.username or 'unknown'}")
+            self.lbl_user.setText(self._user_badge_text())
             self._refresh_active_view()
+        else:
+            self.close()
+
+    def _user_badge_text(self) -> str:
+        role = "Administrator" if self.api.role == "admin" else "Member"
+        return f"Signed in: {self.api.username or 'offline'} ({role})"
 
     def closeEvent(self, event) -> None:
         self._refresh_timer.stop()

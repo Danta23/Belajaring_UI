@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import platform
 import time
 import webbrowser
 from typing import Any, Dict, Optional
@@ -33,18 +34,23 @@ class LoginDialog(QtWidgets.QDialog):
     ) -> None:
         super().__init__(parent)
         self.api = api
-        self.setWindowTitle("Sign In — Netmon_UI")
+        self._github_only = platform.system() == "Windows"
+        self.setWindowTitle("Sign In or Switch Account — Netmon_UI")
         self.setMinimumWidth(420)
 
         root = QtWidgets.QVBoxLayout(self)
-        card = GlassCard("Connect to Netmon_UI Server", "Authenticate to access your authorized LAN platform")
+        card = GlassCard(
+            "Connect to Netmon_UI Server",
+            "Switching accounts signs out the current session first. Local sign-in uses a "
+            "Netmon account password; sudo credentials are never requested.",
+        )
         form = QtWidgets.QFormLayout()
 
         self.ed_url = QtWidgets.QLineEdit(default_url)
         self.ed_user = QtWidgets.QLineEdit(default_username)
         self.ed_pass = QtWidgets.QLineEdit()
         self.ed_pass.setEchoMode(QtWidgets.QLineEdit.Password)
-        self.ed_pass.setPlaceholderText("Enter password")
+        self.ed_pass.setPlaceholderText("Netmon account password (not sudo)")
         self.chk_tls = QtWidgets.QCheckBox("Verify TLS certificates")
         self.chk_tls.setChecked(verify_tls)
         self.chk_remember = QtWidgets.QCheckBox(
@@ -57,6 +63,12 @@ class LoginDialog(QtWidgets.QDialog):
         form.addRow("Password", self.ed_pass)
         form.addRow("", self.chk_tls)
         form.addRow("", self.chk_remember)
+        if self._github_only:
+            for field in (self.ed_user, self.ed_pass):
+                label = form.labelForField(field)
+                if label:
+                    label.hide()
+                field.hide()
         card.body_layout().addLayout(form)
 
         self.lbl_error = QtWidgets.QLabel("")
@@ -68,6 +80,8 @@ class LoginDialog(QtWidgets.QDialog):
         self.btn_login = QtWidgets.QPushButton("Sign In")
         self.btn_login.setObjectName("PrimaryButton")
         self.btn_login.clicked.connect(self._attempt_login)
+        if self._github_only:
+            self.btn_login.hide()
         self.btn_github = QtWidgets.QPushButton("Continue with GitHub")
         self.btn_github.clicked.connect(self._attempt_github_login)
         btn_cancel = QtWidgets.QPushButton("Cancel")
@@ -127,12 +141,37 @@ class LoginDialog(QtWidgets.QDialog):
             from desktop.client.api_client import ApiError
 
             try:
-                return {"user": self.api.get_current_user(), "status_code": None}
+                user = self.api.get_current_user()
+                return {"user": user, "status_code": None}
             except ApiError as exc:
                 return {"error": str(exc), "status_code": exc.status_code}
 
         def _ok(result: Dict[str, Any]) -> None:
             if "user" in result:
+                if (
+                    self._github_only
+                    and result["user"].get("auth_provider") != "github"
+                ):
+                    self.api.token = None
+                    self.api.username = None
+                    self.api.role = None
+                    try:
+                        delete_session_token(
+                            self.selected_url, result["user"]["username"]
+                        )
+                    except CredentialStoreError as exc:
+                        self.lbl_error.setText(
+                            "Windows sign-in is GitHub-only, and the saved local "
+                            f"session could not be removed: {exc}"
+                        )
+                    else:
+                        self.api.session_persisted = False
+                        self.lbl_error.setText(
+                            "Windows sign-in is GitHub-only. The saved local-account "
+                            "session was removed; continue with GitHub."
+                        )
+                    self.btn_github.setEnabled(True)
+                    return
                 self.ed_user.setText(result["user"]["username"])
                 self.accept()
                 return
@@ -166,6 +205,11 @@ class LoginDialog(QtWidgets.QDialog):
         run_async(_work, on_success=_ok, on_error=_err)
 
     def _attempt_login(self) -> None:
+        if self._github_only:
+            self.lbl_error.setText(
+                "Windows sign-in is available through GitHub only."
+            )
+            return
         url = self.ed_url.text().strip()
         user = self.ed_user.text().strip()
         pwd = self.ed_pass.text()
@@ -197,7 +241,10 @@ class LoginDialog(QtWidgets.QDialog):
         self.api.configure(url, verify_tls=self.chk_tls.isChecked())
         self.btn_login.setEnabled(False)
         self.btn_github.setEnabled(False)
-        self.lbl_error.setText("Opening GitHub authorization in your browser...")
+        self.lbl_error.setText(
+            "Opening GitHub in your browser. To switch GitHub identities, sign out "
+            "of GitHub in that browser first if it reuses the previous account."
+        )
 
         def _work() -> Dict[str, Any]:
             from desktop.client.api_client import ApiError

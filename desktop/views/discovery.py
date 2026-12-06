@@ -47,8 +47,13 @@ class DiscoveryView(BaseView):
         actions = QtWidgets.QHBoxLayout()
         self.btn_run = QtWidgets.QPushButton("Run Discovery Scan")
         self.btn_run.setObjectName("PrimaryButton")
+        self.btn_run.setEnabled(self.api.role == "admin")
         self.btn_run.clicked.connect(self._run_scan)
-        self.lbl_diag = QtWidgets.QLabel("Ready")
+        self.lbl_diag = QtWidgets.QLabel(
+            "Ready"
+            if self.api.role == "admin"
+            else "Administrator role required. Configure NETMON_GITHUB_ADMIN_IDS on the server."
+        )
         self.lbl_diag.setObjectName("MutedText")
         actions.addWidget(self.btn_run)
         actions.addWidget(self.lbl_diag, 1)
@@ -68,6 +73,8 @@ class DiscoveryView(BaseView):
             ]
         )
         self.tbl.setMinimumHeight(360)
+        for index, width in enumerate((165, 125, 135, 130, 140, 125, 100, 160)):
+            self.tbl.setColumnWidth(index, width)
         self.tbl.row_activated.connect(lambda r: self.open_device_requested.emit(int(r["id"])))
         self.page_layout.addWidget(self.tbl, 1)
 
@@ -84,6 +91,11 @@ class DiscoveryView(BaseView):
         )
 
     def _run_scan(self) -> None:
+        if self.api.role != "admin":
+            self.lbl_diag.setText(
+                "Administrator role required. Configure NETMON_GITHUB_ADMIN_IDS on the server."
+            )
+            return
         subnets = [s.strip() for s in self.ed_subnets.text().split(",") if s.strip()]
         methods = [m for m, chk in self.method_checks.items() if chk.isChecked()]
         if not methods:

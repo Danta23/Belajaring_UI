@@ -78,3 +78,37 @@ def test_wildcard_bind_uses_loopback_for_desktop_client(monkeypatch, tmp_path):
     settings = DesktopSettings.load(tmp_path / "settings.json")
 
     assert settings.server_url == "http://127.0.0.1:8745"
+
+
+def test_legacy_device_column_defaults_migrate_to_compact_layout(tmp_path):
+    settings_path = tmp_path / "settings.json"
+    settings_path.write_text(
+        json.dumps(
+            {
+                "visible_device_columns": [
+                    "display_name",
+                    "status",
+                    "ipv4",
+                    "mac_address",
+                    "manufacturer",
+                    "display_category",
+                    "os_name",
+                    "latency_ms",
+                    "agent_paired",
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    settings = DesktopSettings.load(settings_path)
+
+    assert settings.visible_device_columns == [
+        "display_name",
+        "status",
+        "ipv4",
+        "os_name",
+        "display_category",
+        "latency_ms",
+        "agent_paired",
+    ]

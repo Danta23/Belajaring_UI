@@ -100,6 +100,9 @@ class NetmonApiClient:
             except Exception:
                 pass
         self.token = None
+        self.username = None
+        self.role = None
+        self.session_persisted = False
 
     def change_password(self, current_password: str, new_password: str) -> Dict[str, Any]:
         return self._request(

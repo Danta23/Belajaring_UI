@@ -21,6 +21,26 @@ ACCENT_PRESETS: Dict[str, str] = {
 }
 
 _DEFAULT_SERVER_URL = "http://127.0.0.1:8745"
+_DEFAULT_VISIBLE_DEVICE_COLUMNS = [
+    "display_name",
+    "status",
+    "ipv4",
+    "os_name",
+    "display_category",
+    "latency_ms",
+    "agent_paired",
+]
+_LEGACY_VISIBLE_DEVICE_COLUMNS = [
+    "display_name",
+    "status",
+    "ipv4",
+    "mac_address",
+    "manufacturer",
+    "display_category",
+    "os_name",
+    "latency_ms",
+    "agent_paired",
+]
 
 
 def default_server_url() -> str:
@@ -82,17 +102,7 @@ class DesktopSettings:
 
     # Table / UI preferences
     visible_device_columns: list[str] = field(
-        default_factory=lambda: [
-            "display_name",
-            "status",
-            "ipv4",
-            "mac_address",
-            "manufacturer",
-            "display_category",
-            "os_name",
-            "latency_ms",
-            "agent_paired",
-        ]
+        default_factory=lambda: list(_DEFAULT_VISIBLE_DEVICE_COLUMNS)
     )
 
     @classmethod
@@ -104,6 +114,10 @@ class DesktopSettings:
             raw = json.loads(target.read_text(encoding="utf-8"))
             known = {f for f in cls.__dataclass_fields__}
             filtered = {k: v for k, v in raw.items() if k in known}
+            if filtered.get("visible_device_columns") == _LEGACY_VISIBLE_DEVICE_COLUMNS:
+                filtered["visible_device_columns"] = list(
+                    _DEFAULT_VISIBLE_DEVICE_COLUMNS
+                )
             has_server_override = any(
                 name in os.environ
                 for name in ("NETMON_SERVER_URL", "NETMON_HOST", "NETMON_PORT")

@@ -47,6 +47,7 @@ class OverviewView(BaseView):
 
         self.btn_scan = QtWidgets.QPushButton("Scan LAN Now")
         self.btn_scan.setObjectName("PrimaryButton")
+        self.btn_scan.setEnabled(self.api.role == "admin")
         self.btn_scan.clicked.connect(self._quick_scan)
         self.btn_refresh = QtWidgets.QPushButton("Refresh")
         self.btn_refresh.clicked.connect(self.refresh)
@@ -57,6 +58,7 @@ class OverviewView(BaseView):
         # Network Overview KPI Grid
         row1 = QtWidgets.QHBoxLayout()
         self.kpi_total = StatCard("Registered Devices", "0", "Online: 0 | Offline: 0")
+        self.kpi_total.setMinimumHeight(120)
         self.kpi_gateway = StatCard("Gateway & Internet", "--", "Checking gateway")
         self.kpi_traffic = StatCard("Server Net Throughput", "0 KB/s", "Monitoring scope disabled")
         self.kpi_server = StatCard("Server Health", "--", "CPU: -- | RAM: -- | Disk: --")
@@ -120,6 +122,28 @@ class OverviewView(BaseView):
         )
 
     def _quick_scan(self) -> None:
+        if self.api.role != "admin":
+            self.status_message.emit(
+                "Network discovery requires an administrator. Configure "
+                "NETMON_GITHUB_ADMIN_IDS on the server."
+            )
+            return
+        detail = (
+            "Operation: Network discovery\n"
+            "Target scope: auto-detected authorized private LAN subnets\n"
+            "Methods: ARP, ICMP, DNS, mDNS, SSDP, and Nmap\n"
+            "OS fingerprinting: disabled\n\n"
+            "Continue only for networks you own or are authorized to monitor."
+        )
+        if QtWidgets.QMessageBox.question(
+            self,
+            "Authorize Network Discovery",
+            detail,
+            QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
+            QtWidgets.QMessageBox.No,
+        ) != QtWidgets.QMessageBox.Yes:
+            self.status_message.emit("Discovery canceled.")
+            return
         self.btn_scan.setEnabled(False)
         self.status_message.emit("Running authorized LAN discovery scan...")
         run_async(
@@ -142,7 +166,8 @@ class OverviewView(BaseView):
 
         self.kpi_total.set_value(
             str(net.get("total_devices", 0)),
-            f"Online: {net.get('online_devices', 0)}  |  Offline: {net.get('offline_devices', 0)}  |  New: {net.get('newly_discovered', 0)}  |  Unknown: {net.get('unknown_devices', 0)}",
+            f"Status — Online: {net.get('online_devices', 0)}  |  Offline: {net.get('offline_devices', 0)}  |  Unknown: {net.get('unknown_status_devices', 0)}\n"
+            f"New: {net.get('newly_discovered', 0)}  |  Unclassified: {net.get('unknown_devices', 0)}",
             self._palette.accent,
         )
 
