@@ -20,11 +20,16 @@ def temp_backend(tmp_path: Path):
         secret_key="test-secret-key-at-least-32-bytes-long-0123456789",
         admin_username="admin",
         admin_password="StrongAdminPassword!123",
+        pairing_public_url="http://192.168.1.10:8745",
         enable_background_workers=False,
         mqtt_enabled=False,
     )
     app = create_app(cfg)
-    with TestClient(app) as client:
+    with TestClient(
+        app,
+        base_url="http://127.0.0.1:8745",
+        client=("127.0.0.1", 50000),
+    ) as client:
         yield app, client, cfg
 
 

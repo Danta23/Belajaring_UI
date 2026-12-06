@@ -18,7 +18,7 @@ Project homepage: [danta23.github.io/Netmon_UI](https://danta23.github.io/Netmon
 - Daily, weekly, monthly, and trend analytics with CSV/JSON export
 - PyQt5 dark, light, and system themes with live appearance and accessibility settings
 - Optional session persistence through the operating system credential manager (never stores the account password)
-- HMAC-signed sessions, API tokens, pairing tokens, RBAC, audit logs, and retention controls
+- Administrator-approved web-first device pairing with short-lived QR/code invitations, device-specific Ed25519 keys, RBAC, audit logs, and retention controls
 - SQLite by default, with optional PostgreSQL support
 
 ## Requirements
@@ -76,6 +76,33 @@ On macOS or Linux with zsh, the convenience scripts start both the backend and d
 The scripts store PID files and logs in the ignored `.run/` directory. They use the current environment and `.venv` interpreter when available; the `.env` file is not sourced automatically. Export any required `NETMON_*` settings in the terminal before running `start.zsh`.
 
 The API listens on `127.0.0.1:8745` by default. Open `http://127.0.0.1:8745/docs` for the authenticated API documentation.
+
+## Web device pairing
+
+In the desktop app, choose **Pair Device** to open the local pairing portal. The portal creates a one-time invitation with a browser QR and manual code fallback, shows pending requests, requires an administrator decision, and supports rename and revocation. Scan the browser QR with a phone or tablet camera, or open the `/join` page and type the code. No camera permission, terminal, or dedicated app is required. The request remains pending until approved.
+
+Browser pairing registers the browser device in **network-only** mode and issues it a unique, revocable credential. The server observes the browser's LAN address; the device name, category, and OS supplied by the browser are user-reported. Network-only devices do not send hardware specifications, installed software, foreground application activity, or browser activity. A compatible Netmon Agent is optional for agent-provided features and continues to require explicit permission and approval. The page uses lightweight HTML, CSS, XMLHttpRequest, and standard form controls for older browsers; QR scanning is an optional shortcut, never a requirement.
+
+CLI pairing remains available without putting the code in shell history or process arguments:
+
+```bash
+python -m agents.linux.agent --server http://192.168.1.10:8745 --pair
+```
+
+The agent asks for the server fingerprint shown in the portal and reads the one-time pairing code through a hidden prompt. Use the optional Agent QR shown beside the browser QR with `--pair-qr`, or enter the code manually. Use `--resume-pairing` to resume a request after restarting the agent. Agents store their Ed25519 private key and temporary polling state in a local state file with mode `0600` on POSIX. Browser-only credentials are unique per device, stored hashed by the server, and revoked immediately by an administrator. The desktop-issued portal grant and web session expire after 60 seconds and five minutes respectively.
+
+The portal is intentionally plain HTTP on the local network. HTTP does not encrypt traffic and cannot prevent an active LAN attacker from observing or interfering with pairing. Do not use it on an untrusted network, do not forward the service publicly, and never enter an account or SUDO password in the portal. The CLI's out-of-band server fingerprint check and administrator approval reduce pairing risk but do not make HTTP confidential.
+
+The default `NETMON_HOST=127.0.0.1` is local-computer only; a phone or tablet cannot reach it. For LAN pairing, set `NETMON_HOST` to the server's actual private IPv4 address, restrict `NETMON_PAIRING_ALLOWED_CIDRS` to the authorized LAN subnet, and set `NETMON_PAIRING_PUBLIC_URL` to the matching address and API port (default `8745`). Restart the backend after changing these values. The desktop defaults to loopback, which keeps local sign-in callbacks and the pairing portal on the same machine; set `NETMON_SERVER_URL` explicitly when the desktop connects to a different computer. Export it in the shell that launches the desktop. For Docker, keep the host port bound to loopback unless LAN access is required; when needed, set `NETMON_BIND_IP` to the backend host's private LAN address. The container listens on its internal interface, while Docker's host port binding controls exposure. For example:
+
+```text
+NETMON_HOST=192.168.1.10
+NETMON_PAIRING_ALLOWED_CIDRS=192.168.1.0/24
+NETMON_PAIRING_PUBLIC_URL=http://192.168.1.10:8745
+NETMON_BIND_IP=192.168.1.10
+```
+
+Pairing is limited to loopback or the configured/detected private LAN scope. Network discovery does not automatically pair or trust devices.
 
 The first-run administrator account is created from `NETMON_ADMIN_USERNAME` and `NETMON_ADMIN_PASSWORD`. Members create/sign in to accounts with **Continue with GitHub** in the desktop dialog. Configure a GitHub OAuth App on the backend using `NETMON_GITHUB_CLIENT_ID`, `NETMON_GITHUB_CLIENT_SECRET`, and `NETMON_GITHUB_CALLBACK_URL` (see [Remote Access and Account Setup](docs/remote_access.md)). GitHub users are members by default; to grant server administration, explicitly set `NETMON_GITHUB_ADMIN_IDS` to trusted numeric GitHub user IDs. Existing GitHub accounts are reconciled with this allowlist whenever the backend starts and when they sign in. The OAuth app requests only the GitHub `read:user` scope; its secret stays on the backend and must never be bundled with the desktop app or committed. Existing local password accounts, including the administrator, can continue to sign in with username/password. Members see network-level aggregate summaries and only devices paired to their own account; administrators can manage all devices.
 

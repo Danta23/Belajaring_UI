@@ -51,8 +51,6 @@ def ingest_agent_telemetry(
         device.os_version = payload.os_version
     if payload.agent_version:
         device.agent_version = payload.agent_version
-    device.agent_paused = payload.agent_paused
-
     if was_offline:
         db.add(
             EventLog(

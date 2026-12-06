@@ -489,21 +489,11 @@ def test_member_device_and_activity_data_is_private(temp_backend):
     assert scan.status_code == 403
 
     token = client.post(
-        "/api/auth/pairing-tokens",
+        "/api/pairing/codes",
         headers=other_headers,
-        json={"device_label": "Another Laptop"},
+        json={"device_label": "Another Laptop", "ttl_minutes": 5},
     )
-    assert token.status_code == 200
-    attempt = client.post(
-        "/api/agents/pair",
-        json={
-            "pairing_token": token.json()["pairing_token"],
-            "agent_id": "new-agent-id",
-            "hostname": "owner-one-laptop",
-            "mac_address": "AA:BB:CC:DD:EE:01",
-        },
-    )
-    assert attempt.status_code == 409
+    assert token.status_code == 401
 
 
 class _FakeWebSocket:

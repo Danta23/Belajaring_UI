@@ -12,9 +12,19 @@ from typing import Any, Dict, Optional, Sequence
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Query, Session
 
-from backend.models.orm import ApiToken, AuditLog, Device, User, UserSession
+from backend.models.orm import (
+    AgentRequestNonce,
+    ApiToken,
+    AuditLog,
+    Device,
+    User,
+    UserSession,
+)
+from backend.security.pairing_crypto import verify_agent_request
+from backend.security.pairing_network import assert_pairing_network
 
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -318,18 +328,58 @@ def require_admin(auth: Dict[str, Any] = Depends(get_current_auth)) -> Dict[str,
     return auth
 
 
-def authenticate_agent(
+async def authenticate_agent(
     request: Request,
     agent_id: str,
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
     db: Session = Depends(get_db_from_request),
 ) -> Device:
-    if not credentials or not credentials.credentials:
-        raise HTTPException(status_code=401, detail="Agent bearer token required")
+    assert_pairing_network(request)
     device = db.query(Device).filter(Device.agent_id == agent_id, Device.agent_paired.is_(True)).first()
-    if not device or not device.agent_token_hash:
+    if not device or device.agent_revoked_at is not None:
         raise HTTPException(status_code=401, detail="Unknown or unpaired agent")
-    presented_hash = hash_opaque_token(credentials.credentials)
-    if not hmac.compare_digest(presented_hash, device.agent_token_hash):
-        raise HTTPException(status_code=401, detail="Invalid agent token")
+    if not device.agent_public_key:
+        raise HTTPException(
+            status_code=401,
+            detail="This device uses legacy bearer pairing. Revoke and re-pair it for signed device authentication.",
+        )
+
+    timestamp = request.headers.get("x-netmon-agent-timestamp", "")
+    nonce = request.headers.get("x-netmon-agent-nonce", "")
+    signature = request.headers.get("x-netmon-agent-signature", "")
+    try:
+        timestamp_value = int(timestamp)
+    except ValueError as exc:
+        raise HTTPException(status_code=401, detail="Missing or invalid agent signature timestamp.") from exc
+    now_seconds = int(datetime.now(timezone.utc).timestamp())
+    if abs(now_seconds - timestamp_value) > 60:
+        raise HTTPException(status_code=401, detail="Agent signature timestamp expired.")
+    if not (16 <= len(nonce) <= 64) or not nonce.replace("-", "").replace("_", "").isalnum():
+        raise HTTPException(status_code=401, detail="Missing or invalid agent request nonce.")
+
+    body = await request.body()
+    target = request.url.path
+    if request.url.query:
+        target += f"?{request.url.query}"
+    if not verify_agent_request(
+        device.agent_public_key,
+        signature,
+        request.method,
+        target,
+        timestamp,
+        nonce,
+        body,
+    ):
+        raise HTTPException(status_code=401, detail="Agent request signature is invalid.")
+
+    now = datetime.now(timezone.utc)
+    db.query(AgentRequestNonce).filter(
+        AgentRequestNonce.created_at < now - timedelta(minutes=10)
+    ).delete(synchronize_session=False)
+    db.add(AgentRequestNonce(device_id=device.id, nonce=nonce))
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=401, detail="Agent request nonce has already been used.") from exc
+    request.state.agent_nonce = nonce
     return device

@@ -117,12 +117,8 @@ class NetmonApiClient:
     def revoke_api_token(self, token_id: int) -> Dict[str, Any]:
         return self._request("DELETE", f"/api/auth/tokens/{token_id}")
 
-    def create_pairing_token(self, device_label: str = "", ttl_minutes: int = 30) -> Dict[str, Any]:
-        return self._request(
-            "POST",
-            "/api/auth/pairing-tokens",
-            json={"device_label": device_label, "ttl_minutes": ttl_minutes},
-        )
+    def create_pairing_portal_grant(self) -> Dict[str, Any]:
+        return self._request("POST", "/api/pairing/portal-grants")
 
     def get_overview(self) -> Dict[str, Any]:
         return self._request("GET", "/api/overview")

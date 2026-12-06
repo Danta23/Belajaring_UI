@@ -16,6 +16,8 @@ pacman -S --noconfirm --needed \
     python-websockets \
     python-paho-mqtt \
     python-cryptography \
+    python-qrcode \
+    python-pillow \
     python-aiosqlite \
     python-multipart \
     nmap \

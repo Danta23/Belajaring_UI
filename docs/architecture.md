@@ -44,7 +44,7 @@ Netmon_UI follows a strict decoupled three-tier architecture designed around tra
 - `config.py`: Typed environment configuration, database URL selection, authorized CIDR validation, interface bind defaults (`127.0.0.1` unless explicitly configured for LAN), and retention windows.
 - `database/`: SQLAlchemy engine setup (SQLite WAL with foreign keys enabled, or PostgreSQL), versioned schema migration runner (`schema_migrations`), and consistent backup/restore utilities.
 - `models/`: SQLAlchemy ORM tables (`orm.py`) and Pydantic v2 validation contracts (`schemas.py`).
-- `security/`: Password hashing (`hashlib.scrypt` with per-password random salts), HMAC-SHA256 bearer session tokens, hashed API tokens, one-time device pairing tokens, role enforcement, and append-only audit logging.
+- `security/`: Password hashing (`hashlib.scrypt` with per-password random salts), HMAC-SHA256 bearer session tokens, hashed API tokens, single-use web pairing grants/codes, device-specific Ed25519 request signatures with replay nonces, private-LAN scope checks, role enforcement, and append-only audit logging.
 - `discovery/`:
   - `mac_vendor.py`: Parses Nmap's `nmap-mac-prefixes` database (with built-in fallback prefixes) and detects locally administered (randomized) MAC addresses (`(first_octet & 0x02) != 0`).
   - `engine.py`: Runs ARP table parsing, ICMP reachability, reverse DNS, mDNS/DNS-SD discovery, SSDP M-SEARCH discovery, Nmap XML scan parsing, router API adapter hooks, device categorization with confidence levels, and randomized-MAC correlation.

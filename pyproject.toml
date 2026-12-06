@@ -26,6 +26,7 @@ dependencies = [
   "aiosqlite>=0.20.0",
   "python-multipart>=0.0.9",
   "keyring>=25.6.0",
+  "qrcode[pil]>=8.0",
 ]
 
 [project.optional-dependencies]
@@ -42,6 +43,9 @@ netmon-agent-windows = "agents.windows.agent:main"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["desktop*", "backend*", "agents*"]
+
+[tool.setuptools.package-data]
+backend = ["web/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -72,6 +72,20 @@ def serialize_device(dev: Device) -> Dict[str, Any]:
         is_gateway=dev.is_gateway,
         is_new=dev.is_new,
         agent_paired=dev.agent_paired,
+        pairing_mode=dev.pairing_mode,
+        monitoring_capabilities={
+            "network_presence": True,
+            "hardware_inventory": dev.agent_paired,
+            "application_activity": (
+                dev.agent_paired and dev.agent_consent_app_enabled
+            ),
+            "browser_activity": (
+                dev.agent_paired and dev.agent_consent_web_enabled
+            ),
+            "software_inventory": (
+                dev.agent_paired and dev.agent_consent_software_enabled
+            ),
+        },
         agent_id=dev.agent_id,
         agent_version=dev.agent_version,
         agent_last_sync=dev.agent_last_sync,

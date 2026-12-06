@@ -20,6 +20,8 @@ services:
       NETMON_ADMIN_USERNAME: "${NETMON_ADMIN_USERNAME:-admin}"
       NETMON_ADMIN_PASSWORD: "${NETMON_ADMIN_PASSWORD:-netmon-admin-change-me}"
       NETMON_AUTHORIZED_SUBNETS: "${NETMON_AUTHORIZED_SUBNETS:-}"
+      NETMON_PAIRING_ALLOWED_CIDRS: "${NETMON_PAIRING_ALLOWED_CIDRS:-}"
+      NETMON_PAIRING_PUBLIC_URL: "${NETMON_PAIRING_PUBLIC_URL:-}"
       NETMON_DATA_RETENTION_DAYS: "${NETMON_DATA_RETENTION_DAYS:-90}"
       NETMON_AUDIT_LOG_RETENTION_DAYS: "${NETMON_AUDIT_LOG_RETENTION_DAYS:-365}"
       NETMON_ENABLE_WORKERS: "false"
@@ -28,7 +30,7 @@ services:
       NETMON_MQTT_BROKER: "${NETMON_MQTT_BROKER:-mosquitto}"
       NETMON_GLANCES_URL: "${NETMON_GLANCES_URL:-http://127.0.0.1:61208/api/4}"
     ports:
-      # Bound to localhost by default; set NETMON_BIND_IP=0.0.0.0 or LAN IP when exposing to LAN devices
+      # Bound to localhost by default; set NETMON_BIND_IP to one private LAN IP when needed
       - "${NETMON_BIND_IP:-127.0.0.1}:8745:8745"
     volumes:
       - netmon_data:/data

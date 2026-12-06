@@ -93,6 +93,15 @@ class BackendSettings(BaseModel):
     authorized_subnets: List[str] = Field(
         default_factory=lambda: _parse_subnets(os.getenv("NETMON_AUTHORIZED_SUBNETS"))
     )
+    pairing_allowed_subnets: List[str] = Field(
+        default_factory=lambda: _parse_subnets(
+            os.getenv("NETMON_PAIRING_ALLOWED_CIDRS")
+            or os.getenv("NETMON_AUTHORIZED_SUBNETS")
+        )
+    )
+    pairing_public_url: str = Field(
+        default_factory=lambda: os.getenv("NETMON_PAIRING_PUBLIC_URL", "").rstrip("/")
+    )
     discovery_interval_seconds: int = Field(
         default_factory=lambda: _env_int("NETMON_DISCOVERY_INTERVAL_SECONDS", 120, 15)
     )

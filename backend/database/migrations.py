@@ -117,6 +117,73 @@ def _migration_0006_github_oauth(engine: Engine) -> None:
     Base.metadata.create_all(bind=engine)
 
 
+def _migration_0007_approved_device_pairing(engine: Engine) -> None:
+    device_columns = {column["name"] for column in inspect(engine).get_columns("devices")}
+    additions = {
+        "agent_public_key": "VARCHAR(128)",
+        "agent_paired_at": "DATETIME",
+        "agent_revoked_at": "DATETIME",
+        "agent_consent_app_enabled": "BOOLEAN NOT NULL DEFAULT FALSE",
+        "agent_consent_web_enabled": "BOOLEAN NOT NULL DEFAULT FALSE",
+        "agent_consent_software_enabled": "BOOLEAN NOT NULL DEFAULT FALSE",
+    }
+    with engine.begin() as conn:
+        for name, sql_type in additions.items():
+            if name not in device_columns:
+                conn.execute(
+                    text(f"ALTER TABLE devices ADD COLUMN {name} {sql_type}")
+                )
+        conn.execute(
+            text(
+                "UPDATE devices SET "
+                "agent_consent_app_enabled = monitoring_app_enabled, "
+                "agent_consent_web_enabled = monitoring_web_enabled, "
+                "agent_consent_software_enabled = software_inventory_enabled "
+                "WHERE agent_paired = TRUE"
+            )
+        )
+        conn.execute(
+            text(
+                "UPDATE devices SET agent_token_hash = NULL "
+                "WHERE agent_paired = TRUE AND agent_public_key IS NULL"
+            )
+        )
+    Base.metadata.create_all(bind=engine)
+
+
+def _migration_0008_browser_network_pairing(engine: Engine) -> None:
+    device_columns = {column["name"] for column in inspect(engine).get_columns("devices")}
+    request_columns = {
+        column["name"] for column in inspect(engine).get_columns("pairing_requests")
+    }
+    with engine.begin() as conn:
+        if "pairing_mode" not in device_columns:
+            conn.execute(
+                text(
+                    "ALTER TABLE devices ADD COLUMN pairing_mode "
+                    "VARCHAR(24) NOT NULL DEFAULT 'agent'"
+                )
+            )
+        if "browser_token_hash" not in device_columns:
+            conn.execute(
+                text("ALTER TABLE devices ADD COLUMN browser_token_hash VARCHAR(128)")
+            )
+        if "pairing_mode" not in request_columns:
+            conn.execute(
+                text(
+                    "ALTER TABLE pairing_requests ADD COLUMN pairing_mode "
+                    "VARCHAR(24) NOT NULL DEFAULT 'agent'"
+                )
+            )
+        conn.execute(
+            text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS ix_devices_browser_token_hash "
+                "ON devices (browser_token_hash)"
+            )
+        )
+    Base.metadata.create_all(bind=engine)
+
+
 MIGRATIONS: List[Tuple[str, str, MigrationFn]] = [
     ("0001", "Initial Netmon_UI schema", _migration_0001_initial_schema),
     ("0002", "Composite analytics and telemetry indexes", _migration_0002_indexes_and_scope),
@@ -124,6 +191,8 @@ MIGRATIONS: List[Tuple[str, str, MigrationFn]] = [
     ("0004", "Agent-reported kernel name", _migration_0004_kernel_name),
     ("0005", "Verified accounts and private endpoint ownership", _migration_0005_accounts_and_device_ownership),
     ("0006", "GitHub OAuth account identities", _migration_0006_github_oauth),
+    ("0007", "Approved HTTP device pairing with signed agents", _migration_0007_approved_device_pairing),
+    ("0008", "Browser-based network-only device pairing", _migration_0008_browser_network_pairing),
 ]
 
 

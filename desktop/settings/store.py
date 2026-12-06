@@ -20,6 +20,27 @@ ACCENT_PRESETS: Dict[str, str] = {
     "Indigo Deep": "#6366F1",
 }
 
+_DEFAULT_SERVER_URL = "http://127.0.0.1:8745"
+
+
+def default_server_url() -> str:
+    configured_url = os.getenv("NETMON_SERVER_URL", "").strip()
+    if configured_url:
+        return configured_url.rstrip("/")
+
+    port = os.getenv("NETMON_PORT", "8745").strip() or "8745"
+    return f"http://127.0.0.1:{port}"
+
+
+def _configured_bind_url() -> Optional[str]:
+    host = os.getenv("NETMON_HOST", "").strip()
+    if not host:
+        return None
+    if ":" in host and not (host.startswith("[") and host.endswith("]")):
+        host = f"[{host}]"
+    port = os.getenv("NETMON_PORT", "8745").strip() or "8745"
+    return f"http://{host}:{port}"
+
 
 def default_settings_path() -> Path:
     override = os.getenv("NETMON_SETTINGS_PATH")
@@ -36,7 +57,7 @@ def default_settings_path() -> Path:
 
 @dataclass
 class DesktopSettings:
-    server_url: str = "http://127.0.0.1:8745"
+    server_url: str = field(default_factory=default_server_url)
     verify_tls: bool = True
     last_username: str = "admin"
 
@@ -83,6 +104,16 @@ class DesktopSettings:
             raw = json.loads(target.read_text(encoding="utf-8"))
             known = {f for f in cls.__dataclass_fields__}
             filtered = {k: v for k, v in raw.items() if k in known}
+            has_server_override = any(
+                name in os.environ
+                for name in ("NETMON_SERVER_URL", "NETMON_HOST", "NETMON_PORT")
+            )
+            legacy_urls = {_DEFAULT_SERVER_URL}
+            bind_url = _configured_bind_url()
+            if bind_url:
+                legacy_urls.add(bind_url)
+            if has_server_override and filtered.get("server_url") in legacy_urls:
+                filtered["server_url"] = default_server_url()
             return cls(**filtered)
         except Exception:
             return cls()

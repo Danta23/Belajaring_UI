@@ -13,6 +13,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -109,6 +110,77 @@ class PairingToken(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class PairingRequest(Base):
+    __tablename__ = "pairing_requests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    pairing_token_id: Mapped[int] = mapped_column(
+        ForeignKey("pairing_tokens.id", ondelete="CASCADE"), index=True
+    )
+    poll_token_hash: Mapped[str] = mapped_column(
+        String(128), unique=True, nullable=False, index=True
+    )
+    agent_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    agent_public_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    hostname: Mapped[str] = mapped_column(String(255), nullable=False)
+    mac_address: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    ipv4: Mapped[Optional[str]] = mapped_column(String(45), nullable=True)
+    os_name: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    os_version: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    category: Mapped[str] = mapped_column(String(64), nullable=False, default="desktop")
+    agent_version: Mapped[str] = mapped_column(String(32), nullable=False, default="1.0.0")
+    consent_app_tracking: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    consent_web_tracking: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    consent_software_inventory: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    pairing_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="agent")
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending", index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    device_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("devices.id", ondelete="SET NULL"), nullable=True
+    )
+    decided_by_user_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    decided_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class PairingPortalGrant(Base):
+    __tablename__ = "pairing_portal_grants"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    token_hash: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class PairingPortalSession(Base):
+    __tablename__ = "pairing_portal_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    token_hash: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AgentRequestNonce(Base):
+    __tablename__ = "agent_request_nonces"
+    __table_args__ = (
+        UniqueConstraint("device_id", "nonce", name="uq_agent_request_device_nonce"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    device_id: Mapped[int] = mapped_column(
+        ForeignKey("devices.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    nonce: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class Device(Base):
     __tablename__ = "devices"
 
@@ -149,11 +221,21 @@ class Device(Base):
 
     # Authorized agent & consent flags
     agent_paired: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    pairing_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="agent")
+    browser_token_hash: Mapped[Optional[str]] = mapped_column(
+        String(128), nullable=True, unique=True, index=True
+    )
     agent_id: Mapped[Optional[str]] = mapped_column(String(128), unique=True, nullable=True, index=True)
     agent_token_hash: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    agent_public_key: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     agent_version: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     agent_last_sync: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    agent_paired_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    agent_revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     agent_paused: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    agent_consent_app_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    agent_consent_web_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    agent_consent_software_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     monitoring_app_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     monitoring_web_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     software_inventory_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

@@ -13,6 +13,8 @@ NETMON_GITHUB_CALLBACK_URL=http://127.0.0.1:8745/api/auth/github/callback
 NETMON_GITHUB_ADMIN_IDS=
 ```
 
+When the native backend binds to a specific LAN address, it also listens on `127.0.0.1` for local callbacks such as this GitHub OAuth return. It does not bind to a wildcard interface.
+
 GitHub accounts are members by default. To grant admin privileges to specific accounts, set `NETMON_GITHUB_ADMIN_IDS` to a comma-separated list of their immutable numeric GitHub user IDs; do not use usernames or make every OAuth user an administrator. Existing GitHub accounts are reconciled to this allowlist on backend startup and GitHub sign-in, and role changes are audited. The backend exchanges GitHub's authorization code and requests only the `read:user` scope. It stores the GitHub account ID, not the OAuth access token. Keep the client secret only on the backend. Native startup scripts inherit exported environment variables and do not load `.env` automatically; container deployments should pass the variables through their protected environment configuration. Never commit the client secret.
 
 For a remote backend, set the callback URL to the backend's reachable HTTPS address and enter that exact URL in the GitHub OAuth App settings. The browser must be able to reach the callback, and the desktop client must be able to reach the backend API.
@@ -28,6 +30,8 @@ On the backend host:
 ```text
 NETMON_HOST=192.168.1.10
 NETMON_PORT=8745
+NETMON_PAIRING_ALLOWED_CIDRS=192.168.1.0/24
+NETMON_PAIRING_PUBLIC_URL=http://192.168.1.10:8745
 ```
 
 Point authorized endpoint agents at `http://192.168.1.10:8745`. Do not create a public router port-forward for TCP `8745`.
@@ -48,6 +52,8 @@ The API and WebSocket traffic use the tunnel. Stop it with `Ctrl-C`. If local po
 
 If the backend and desktop run on the same machine, the default loopback binding needs no tunnel. If connecting over a VPN, keep the API restricted to the private interface and apply firewall rules there as well. Do not expose the API or OAuth client secret to untrusted networks.
 
+The desktop's **Pair Device** action mints its one-time portal grant over the loopback connection only. A remote desktop can use the SSH tunnel above; open the portal through the forwarded `127.0.0.1` URL while endpoint agents and browser-only devices use the separately configured private `NETMON_PAIRING_PUBLIC_URL`. Browser-only devices can scan the browser QR or enter the temporary code manually, then wait for administrator approval. Their network-only mode does not provide hardware or application telemetry. The pairing portal itself is plain HTTP and is not suitable for untrusted LANs or public exposure.
+
 ## Device privacy
 
-Network-level aggregate summaries are shared across accounts. Device details, endpoint telemetry, and the corresponding real-time refresh events are visible only to the account that paired the device and to administrators. Members do not see unpaired or other users' device inventory. Each endpoint agent still requires an explicit one-time pairing token; application and browser-domain collection remain opt-in on that endpoint.
+Network-level aggregate summaries are shared across accounts. Device details, endpoint telemetry, and the corresponding real-time refresh events are visible only to the account that paired the device and to administrators. Members do not see unpaired or other users' device inventory. Each endpoint agent still requires an explicit one-time pairing token; application and browser-domain collection remain opt-in on that endpoint. Devices paired from a browser are registered as network-only and do not claim access to unsupported capabilities.

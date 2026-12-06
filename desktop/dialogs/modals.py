@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import ipaddress
 import time
 import webbrowser
 from typing import Any, Dict, Optional
+from urllib.parse import urlsplit
 
 from PyQt5 import QtCore, QtWidgets
 
@@ -224,71 +226,91 @@ class LoginDialog(QtWidgets.QDialog):
 
 
 class PairAgentDialog(QtWidgets.QDialog):
-    """Generates a short-lived one-time pairing token for an authorized endpoint agent."""
+    """Opens the authenticated, short-lived device pairing portal."""
 
     def __init__(self, api: NetmonApiClient, parent: Optional[QtWidgets.QWidget] = None) -> None:
         super().__init__(parent)
         self.api = api
-        self.setWindowTitle("Pair Authorized Endpoint Agent")
-        self.setMinimumWidth(520)
+        self.setWindowTitle("Pair a Device")
+        self.setMinimumWidth(480)
 
         root = QtWidgets.QVBoxLayout(self)
         card = GlassCard(
-            "Generate Device Pairing Token",
-            "Tokens expire automatically and authorize only one explicit endpoint device.",
+            "Device Pairing Portal",
+            "Approve new device requests and manage paired agents in your browser.",
         )
-        form = QtWidgets.QFormLayout()
-        self.ed_label = QtWidgets.QLineEdit()
-        self.ed_label.setPlaceholderText("e.g., Workstation-Linux or MacBook-Pro")
-        self.sp_ttl = QtWidgets.QSpinBox()
-        self.sp_ttl.setRange(5, 1440)
-        self.sp_ttl.setValue(30)
-        form.addRow("Device Label", self.ed_label)
-        form.addRow("Token TTL (minutes)", self.sp_ttl)
-        card.body_layout().addLayout(form)
+        notice = QtWidgets.QLabel(
+            "The local portal uses HTTP and is not encrypted. Use it only on a trusted "
+            "private LAN. Pairing codes expire quickly, and every device requires approval."
+        )
+        notice.setWordWrap(True)
+        notice.setStyleSheet("color: #FBBF24;")
+        card.body_layout().addWidget(notice)
 
-        self.txt_out = QtWidgets.QPlainTextEdit()
-        self.txt_out.setReadOnly(True)
-        self.txt_out.setPlaceholderText("Click Generate Pairing Token to receive setup command...")
-        self.txt_out.setMinimumHeight(130)
-        card.body_layout().addWidget(self.txt_out)
+        self.lbl_status = QtWidgets.QLabel("")
+        self.lbl_status.setWordWrap(True)
+        card.body_layout().addWidget(self.lbl_status)
 
         btns = QtWidgets.QHBoxLayout()
-        self.btn_gen = QtWidgets.QPushButton("Generate Pairing Token")
-        self.btn_gen.setObjectName("PrimaryButton")
-        self.btn_gen.clicked.connect(self._generate)
+        self.btn_open = QtWidgets.QPushButton("Open Pairing Portal")
+        self.btn_open.setObjectName("PrimaryButton")
+        self.btn_open.clicked.connect(self._open_portal)
         btn_close = QtWidgets.QPushButton("Close")
         btn_close.clicked.connect(self.accept)
         btns.addStretch(1)
         btns.addWidget(btn_close)
-        btns.addWidget(self.btn_gen)
+        btns.addWidget(self.btn_open)
         card.body_layout().addLayout(btns)
         root.addWidget(card)
 
-    def _generate(self) -> None:
-        self.btn_gen.setEnabled(False)
-        label = self.ed_label.text().strip()
-        ttl = self.sp_ttl.value()
-
+    def _open_portal(self) -> None:
+        if self.api.role != "admin":
+            self.lbl_status.setText("Only an administrator can manage device pairing.")
+            return
+        try:
+            server = urlsplit(self.api.base_url)
+            is_loopback = bool(
+                server.scheme in {"http", "https"}
+                and server.hostname
+                and not server.username
+                and not server.password
+                and not server.query
+                and not server.fragment
+                and server.path in {"", "/"}
+                and (
+                    server.hostname.lower() == "localhost"
+                    or ipaddress.ip_address(server.hostname).is_loopback
+                )
+            )
+        except ValueError:
+            is_loopback = False
+        if not is_loopback:
+            self.lbl_status.setText(
+                "For security, the desktop can open the pairing portal only through a "
+                "loopback URL. Use 127.0.0.1 or an SSH tunnel; no account token was sent."
+            )
+            return
+        self.btn_open.setEnabled(False)
+        self.lbl_status.setText("Creating a one-time portal grant...")
         def _work():
-            return self.api.create_pairing_token(device_label=label, ttl_minutes=ttl)
+            return self.api.create_pairing_portal_grant()
 
         def _ok(res: Dict[str, Any]):
-            self.btn_gen.setEnabled(True)
-            tok = res["pairing_token"]
-            srv = self.api.base_url
-            self.txt_out.setPlainText(
-                f"Pairing Token: {tok}\n"
-                f"Expires At: {res['expires_at']}\n\n"
-                f"Run on the authorized endpoint:\n"
-                f"  Linux:   python -m agents.linux.agent --server {srv} --pair {tok}\n"
-                f"  macOS:   python -m agents.macos.agent --server {srv} --pair {tok}\n"
-                f"  Windows: python -m agents.windows.agent --server {srv} --pair {tok}\n"
-            )
+            portal_url = f"{self.api.base_url.rstrip('/')}/#grant={res['grant']}"
+            if webbrowser.open(portal_url):
+                self.lbl_status.setText(
+                    "Portal opened in your browser. The one-time grant expires in 60 seconds."
+                )
+            else:
+                self.lbl_status.setText(
+                    "Could not open a browser automatically. Check the local server connection "
+                    "and try again."
+                )
+            self.btn_open.setEnabled(True)
 
         def _err(msg: str):
-            self.btn_gen.setEnabled(True)
-            self.txt_out.setPlainText(f"Failed: {msg}")
+            self.btn_open.setEnabled(True)
+            self.lbl_status.setText(f"Could not open the pairing portal: {msg}")
 
         run_async(_work, on_success=_ok, on_error=_err)
 

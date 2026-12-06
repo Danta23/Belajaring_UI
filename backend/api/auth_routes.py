@@ -20,7 +20,6 @@ from backend.models.orm import (
     AuditLog,
     EmailVerificationToken,
     GitHubOAuthFlow,
-    PairingToken,
     User,
     UserSession,
 )
@@ -30,8 +29,6 @@ from backend.models.schemas import (
     ChangePasswordRequest,
     GitHubPollRequest,
     LoginRequest,
-    PairingTokenCreate,
-    PairingTokenOut,
     RegistrationRequest,
     ResendVerificationRequest,
     TokenResponse,
@@ -45,7 +42,6 @@ from backend.security.auth import (
     hash_password,
     record_audit_event,
     require_admin,
-    require_write_access,
     sync_github_user_role,
     verify_password,
 )
@@ -687,32 +683,3 @@ def revoke_api_token(
         target_id=str(token_id),
     )
     return {"status": "revoked"}
-
-
-@router.post("/pairing-tokens", response_model=PairingTokenOut)
-def create_pairing_token(
-    body: PairingTokenCreate,
-    auth: Dict = Depends(require_write_access),
-    db: Session = Depends(get_db_from_request),
-):
-    raw = generate_opaque_token("nmp")
-    expires_at = datetime.now(timezone.utc) + timedelta(minutes=body.ttl_minutes)
-    row = PairingToken(
-        token_hash=hash_opaque_token(raw),
-        created_by_user_id=auth["user"].id,
-        device_label=body.device_label,
-        expires_at=expires_at,
-    )
-    db.add(row)
-    db.commit()
-    record_audit_event(
-        db,
-        actor=auth["user"].username,
-        action="pairing_token_created",
-        details={"device_label": body.device_label},
-    )
-    return PairingTokenOut(
-        pairing_token=raw,
-        expires_at=expires_at,
-        device_label=body.device_label,
-    )

@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import inspect
 import logging
+import os
+import socket
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
@@ -18,6 +21,7 @@ from backend.api import (
     auth_routes,
     device_routes,
     network_routes,
+    pairing_routes,
     system_routes,
 )
 from backend.config import BackendSettings, load_settings
@@ -40,6 +44,59 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
 )
 logger = logging.getLogger("netmon.backend")
+
+
+def _validate_listener_host(host: str) -> None:
+    if host in {"0.0.0.0", "::"}:
+        if os.getenv("NETMON_CONTAINER_MODE", "").strip().lower() == "true":
+            return
+        raise ValueError(
+            "Bind Netmon_Server to loopback or a specific private LAN address, not a wildcard."
+        )
+    if host.lower() == "localhost":
+        return
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError as exc:
+        raise ValueError(
+            "NETMON_HOST must be loopback or a specific private LAN IP address."
+        ) from exc
+    if not address.is_loopback and (
+        not address.is_private or address.is_link_local or address.is_unspecified
+    ):
+        raise ValueError(
+            "NETMON_HOST must be loopback or a specific private LAN IP address."
+        )
+
+
+def _listener_addresses(host: str) -> list[str]:
+    if host.lower() == "localhost":
+        return ["127.0.0.1"]
+    if host == "127.0.0.1":
+        return [host]
+    return ["127.0.0.1", host]
+
+
+def _create_listener_sockets(host: str, port: int) -> list[socket.socket]:
+    listeners: list[socket.socket] = []
+    try:
+        for address in _listener_addresses(host):
+            family = (
+                socket.AF_INET6
+                if ipaddress.ip_address(address).version == 6
+                else socket.AF_INET
+            )
+            listener = socket.socket(family, socket.SOCK_STREAM)
+            listeners.append(listener)
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind((address, port))
+            listener.listen(2048)
+            listener.setblocking(False)
+    except OSError:
+        for listener in listeners:
+            listener.close()
+        raise
+    return listeners
 
 
 def create_app(settings: Optional[BackendSettings] = None) -> FastAPI:
@@ -114,6 +171,7 @@ def create_app(settings: Optional[BackendSettings] = None) -> FastAPI:
     app.include_router(network_routes.router)
     app.include_router(analytics_routes.router)
     app.include_router(agent_routes.router)
+    app.include_router(pairing_routes.router)
     app.include_router(system_routes.router)
 
     @app.websocket("/ws/events")
@@ -154,19 +212,26 @@ def create_app(settings: Optional[BackendSettings] = None) -> FastAPI:
 
 def main() -> None:
     cfg = load_settings()
+    _validate_listener_host(cfg.host)
     app = create_app(cfg)
     ssl_kwargs = {}
     if cfg.tls_cert and cfg.tls_key and Path(cfg.tls_cert).exists() and Path(cfg.tls_key).exists():
         ssl_kwargs["ssl_certfile"] = cfg.tls_cert
         ssl_kwargs["ssl_keyfile"] = cfg.tls_key
 
-    uvicorn.run(
+    config = uvicorn.Config(
         app,
         host=cfg.host,
         port=cfg.port,
         log_level="info",
         **ssl_kwargs,
     )
+    listeners = _create_listener_sockets(cfg.host, cfg.port)
+    try:
+        uvicorn.Server(config).run(sockets=listeners)
+    finally:
+        for listener in listeners:
+            listener.close()
 
 
 if __name__ == "__main__":

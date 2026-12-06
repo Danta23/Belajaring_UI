@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import ipaddress
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class LoginRequest(BaseModel):
@@ -60,13 +61,19 @@ class ApiTokenOut(BaseModel):
 
 class PairingTokenCreate(BaseModel):
     device_label: str = Field(default="", max_length=128)
-    ttl_minutes: int = Field(default=30, ge=1, le=1440)
+    ttl_minutes: int = Field(default=5, ge=1, le=15)
 
 
 class PairingTokenOut(BaseModel):
     pairing_token: str
     expires_at: datetime
     device_label: str
+    server_url: str = ""
+    server_public_key: str = ""
+    server_fingerprint: str = ""
+    qr_png_data_uri: str = ""
+    browser_join_url: str = ""
+    browser_qr_png_data_uri: str = ""
 
 
 class DevicePatch(BaseModel):
@@ -155,6 +162,8 @@ class DeviceOut(BaseModel):
     is_gateway: bool
     is_new: bool
     agent_paired: bool
+    pairing_mode: str = "agent"
+    monitoring_capabilities: Dict[str, bool] = Field(default_factory=dict)
     agent_id: Optional[str]
     agent_version: Optional[str]
     agent_last_sync: Optional[datetime]
@@ -166,8 +175,12 @@ class DeviceOut(BaseModel):
 
 
 class AgentPairRequest(BaseModel):
-    pairing_token: str = Field(..., min_length=8)
-    agent_id: str = Field(..., min_length=4, max_length=128)
+    pairing_token: str = Field(..., min_length=16, max_length=128)
+    agent_id: str = Field(
+        ..., min_length=4, max_length=128, pattern="^[A-Za-z0-9._:-]+$"
+    )
+    agent_public_key: str = Field(..., min_length=40, max_length=64, pattern="^[A-Za-z0-9_-]+$")
+    server_public_key: str = Field(..., min_length=40, max_length=64, pattern="^[A-Za-z0-9_-]+$")
     hostname: str = Field(..., min_length=1, max_length=255)
     mac_address: Optional[str] = Field(default=None, max_length=32)
     ipv4: Optional[str] = Field(default=None, max_length=45)
@@ -179,14 +192,110 @@ class AgentPairRequest(BaseModel):
     consent_web_tracking: bool = False
     consent_software_inventory: bool = False
 
+    @field_validator("hostname")
+    @classmethod
+    def hostname_must_not_be_blank(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Hostname cannot be blank.")
+        return normalized
+
+    @field_validator("ipv4")
+    @classmethod
+    def ipv4_must_be_valid(cls, value: Optional[str]) -> Optional[str]:
+        if value is not None and ipaddress.ip_address(value).version != 4:
+            raise ValueError("A valid IPv4 address is required.")
+        return value
+
 
 class AgentPairResponse(BaseModel):
-    device_id: int
-    agent_id: str
-    agent_token: str
-    monitoring_app_enabled: bool
-    monitoring_web_enabled: bool
-    software_inventory_enabled: bool
+    request_id: int
+    poll_token: str
+    expires_at: datetime
+    server_public_key: str
+    signature: str
+    request_nonce: str
+
+
+class AgentPairStatusOut(BaseModel):
+    request_id: int
+    status: str
+    expires_at: datetime
+    server_public_key: str
+    signature: str
+    request_nonce: str
+    device_id: Optional[int] = None
+    agent_id: Optional[str] = None
+    agent_public_key: Optional[str] = None
+    allow_app_tracking: bool = False
+    allow_web_tracking: bool = False
+    allow_software_inventory: bool = False
+
+
+class AgentPairPollRequest(BaseModel):
+    poll_token: str = Field(..., min_length=16, max_length=128)
+    request_nonce: str = Field(..., min_length=16, max_length=64, pattern="^[A-Za-z0-9_-]+$")
+
+
+class BrowserPairRequest(BaseModel):
+    pairing_code: str = Field(..., min_length=16, max_length=128)
+    browser_id: str = Field(..., min_length=16, max_length=64, pattern="^[A-Za-z0-9_-]+$")
+    device_name: str = Field(..., min_length=1, max_length=128)
+    category: str = Field(
+        ...,
+        pattern="^(smartphone|tablet|laptop|desktop|mac|windows|linux|smart_tv|playstation|router|switch|printer|iot|other)$",
+    )
+    os_name: str = Field(default="Unknown", max_length=128)
+    os_version: Optional[str] = Field(default=None, max_length=128)
+
+    @field_validator("device_name", "os_name")
+    @classmethod
+    def trim_required_text(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("This value cannot be blank.")
+        return normalized
+
+    @field_validator("os_version")
+    @classmethod
+    def trim_optional_text(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        normalized = value.strip()
+        return normalized or None
+
+
+class BrowserPairPollRequest(BaseModel):
+    poll_token: str = Field(..., min_length=16, max_length=128)
+
+
+class PairingPortalGrantOut(BaseModel):
+    grant: str
+    expires_at: datetime
+    portal_url: str
+
+
+class PairingPortalExchangeRequest(BaseModel):
+    grant: str = Field(..., min_length=16, max_length=128)
+
+
+class PairingPortalSessionOut(BaseModel):
+    session_token: str
+    expires_at: datetime
+
+
+class PairingDecisionRequest(BaseModel):
+    allow_app_tracking: bool = False
+    allow_web_tracking: bool = False
+    allow_software_inventory: bool = False
+
+
+class PairingDevicePatch(BaseModel):
+    custom_name: Optional[str] = Field(default=None, max_length=128)
+    agent_paused: Optional[bool] = None
+    monitoring_app_enabled: Optional[bool] = None
+    monitoring_web_enabled: Optional[bool] = None
+    software_inventory_enabled: Optional[bool] = None
 
 
 class AgentHardwarePayload(BaseModel):
