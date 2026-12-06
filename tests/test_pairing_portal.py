@@ -391,6 +391,8 @@ def test_browser_pairing_registers_network_only_device_and_revokes_credential(
             result["network_credential"]
         )
         assert registered_device.browser_token_hash != result["network_credential"]
+        assert registered_device.status == "online"
+        assert registered_device.last_seen is not None
 
     browser_headers = {"Authorization": f"Bearer {result['network_credential']}"}
     device_info = client.get("/api/pairing/browser-device", headers=browser_headers)

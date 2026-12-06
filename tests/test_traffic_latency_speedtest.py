@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from unittest.mock import patch
 
 from backend.models.orm import Device, DeviceInterfaceMetric
-from backend.traffic.latency_service import parse_ping_output
+from backend.traffic.latency_service import parse_ping_output, sample_devices_latency
 from backend.traffic.speedtest_service import run_speedtest
 from backend.traffic.tshark_service import TSharkService, parse_tshark_fields_output
 
@@ -105,6 +105,41 @@ def test_parse_ping_output_calculates_rtt_jitter_and_loss():
     assert parsed["max_ms"] == 3.5
     assert parsed["jitter_ms"] == 1.2
     assert parsed["packet_loss_pct"] == 0.0
+
+
+def test_latency_sampling_recovers_unknown_network_only_device(temp_backend):
+    app, _client, _cfg = temp_backend
+    with app.state.db_manager.SessionLocal() as db:
+        device = Device(
+            logical_key="network-pair:galaxy-tab",
+            name="Galaxy Tab S10 FE",
+            ipv4="192.168.1.25",
+            pairing_mode="network_only",
+            status="unknown",
+        )
+        db.add(device)
+        db.commit()
+        device_id = device.id
+
+        with patch(
+            "backend.traffic.latency_service.measure_host_latency",
+            return_value={
+                "rtt_ms": 4.2,
+                "min_ms": 4.2,
+                "max_ms": 4.2,
+                "jitter_ms": 0.0,
+                "packet_loss_pct": 0.0,
+                "tool": "icmp_ping",
+            },
+        ) as probe:
+            samples = sample_devices_latency(db)
+
+        probe.assert_called_once_with("192.168.1.25", count=2)
+        assert samples[0]["rtt_ms"] == 4.2
+        db.refresh(device)
+        assert device.status == "online"
+        assert device.latency_ms == 4.2
+        assert device.last_seen is not None
 
 
 def test_speedtest_run_persistence(temp_backend, auth_headers):

@@ -11,6 +11,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from backend.models.orm import Device, EventLog, LatencySample
@@ -124,7 +125,16 @@ def sample_devices_latency(db: Session, gateway_ip: Optional[str] = None) -> Lis
     """Probe online devices and gateway, persist LatencySample records."""
     devices = (
         db.query(Device)
-        .filter(Device.ipv4.isnot(None), Device.status == "online")
+        .filter(
+            Device.ipv4.isnot(None),
+            or_(
+                Device.status == "online",
+                and_(
+                    Device.pairing_mode == "network_only",
+                    Device.status == "unknown",
+                ),
+            ),
+        )
         .limit(32)
         .all()
     )
@@ -157,6 +167,8 @@ def sample_devices_latency(db: Session, gateway_ip: Optional[str] = None) -> Lis
         if dev:
             if stats["rtt_ms"] is not None:
                 dev.latency_ms = stats["rtt_ms"]
+                dev.status = "online"
+                dev.last_seen = now
             dev.packet_loss_pct = stats["packet_loss_pct"]
         if is_gw and ((stats["packet_loss_pct"] or 0.0) >= 25.0 or (stats["rtt_ms"] or 0.0) >= 150.0):
             db.add(

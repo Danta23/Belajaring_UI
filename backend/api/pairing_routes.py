@@ -776,7 +776,9 @@ def approve_pairing_request(
     device.os_version = row.os_version
     device.category = row.category
     device.data_source = "browser_reported" if is_network_only else "agent_reported"
-    device.status = "unknown"
+    device.status = "online" if is_network_only else "unknown"
+    if is_network_only:
+        device.last_seen = now
 
     row.status = "approved"
     row.device_id = device.id
