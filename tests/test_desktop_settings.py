@@ -112,3 +112,41 @@ def test_legacy_device_column_defaults_migrate_to_compact_layout(tmp_path):
         "latency_ms",
         "agent_paired",
     ]
+
+
+def test_all_device_columns_migrate_to_compact_layout(tmp_path):
+    settings_path = tmp_path / "settings.json"
+    settings_path.write_text(
+        json.dumps(
+            {
+                "visible_device_columns": [
+                    "display_name",
+                    "status",
+                    "ipv4",
+                    "device_model",
+                    "os_name",
+                    "live_bandwidth",
+                    "display_category",
+                    "latency_ms",
+                    "agent_paired",
+                    "data_source",
+                    "last_seen",
+                    "mac_address",
+                    "manufacturer",
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    settings = DesktopSettings.load(settings_path)
+
+    assert settings.visible_device_columns == [
+        "display_name",
+        "status",
+        "ipv4",
+        "os_name",
+        "display_category",
+        "latency_ms",
+        "agent_paired",
+    ]

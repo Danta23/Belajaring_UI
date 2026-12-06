@@ -41,6 +41,21 @@ _LEGACY_VISIBLE_DEVICE_COLUMNS = [
     "latency_ms",
     "agent_paired",
 ]
+_ALL_VISIBLE_DEVICE_COLUMNS = [
+    "display_name",
+    "status",
+    "ipv4",
+    "device_model",
+    "os_name",
+    "live_bandwidth",
+    "display_category",
+    "latency_ms",
+    "agent_paired",
+    "data_source",
+    "last_seen",
+    "mac_address",
+    "manufacturer",
+]
 
 
 def default_server_url() -> str:
@@ -114,7 +129,10 @@ class DesktopSettings:
             raw = json.loads(target.read_text(encoding="utf-8"))
             known = {f for f in cls.__dataclass_fields__}
             filtered = {k: v for k, v in raw.items() if k in known}
-            if filtered.get("visible_device_columns") == _LEGACY_VISIBLE_DEVICE_COLUMNS:
+            if filtered.get("visible_device_columns") in (
+                _LEGACY_VISIBLE_DEVICE_COLUMNS,
+                _ALL_VISIBLE_DEVICE_COLUMNS,
+            ):
                 filtered["visible_device_columns"] = list(
                     _DEFAULT_VISIBLE_DEVICE_COLUMNS
                 )

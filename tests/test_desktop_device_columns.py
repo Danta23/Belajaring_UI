@@ -49,6 +49,20 @@ def test_device_table_honors_saved_visible_columns(qapp, monkeypatch):
     view.close()
 
 
+def test_compact_inventory_columns_fit_desktop_viewport(qapp):
+    view = DevicesView(
+        NetmonApiClient(),
+        build_palette(DesktopSettings(theme_mode="dark")),
+        settings=DesktopSettings(),
+    )
+    view.resize(1000, 720)
+    view.show()
+    qapp.processEvents()
+
+    assert view.tbl.horizontalScrollBar().maximum() == 0
+    view.close()
+
+
 def test_inventory_formats_reported_and_inferred_os_versions():
     assert DevicesView._format_os_version(
         "macOS",
