@@ -73,7 +73,7 @@ On macOS or Linux with zsh, the convenience scripts start both the backend and d
 ./scripts/stop.zsh
 ```
 
-The scripts store PID files and logs in the ignored `.run/` directory. They use the current environment and `.venv` interpreter when available; the `.env` file is not sourced automatically. Export any required `NETMON_*` settings in the terminal before running `start.zsh`.
+The scripts store PID files and logs in the ignored `.run/` directory and use the `.venv` interpreter when available. The backend loads settings from the ignored `.env` file, with already-exported environment variables taking precedence. Copy `.env.example` to `.env` and configure required integrations such as GitHub OAuth there; never commit `.env` or paste its secrets into chat.
 
 The API listens on `127.0.0.1:8745` by default. Open `http://127.0.0.1:8745/docs` for the authenticated API documentation.
 

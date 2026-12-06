@@ -8,7 +8,10 @@ import secrets
 from pathlib import Path
 from typing import List
 
+from dotenv import load_dotenv
 from pydantic import BaseModel, Field
+
+_ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -176,6 +179,7 @@ class BackendSettings(BaseModel):
 
 def load_settings() -> BackendSettings:
     """Create settings and ensure data directory exists."""
+    load_dotenv(dotenv_path=_ENV_FILE, override=False)
     settings = BackendSettings()
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     secret_file = settings.data_dir / ".secret_key"
