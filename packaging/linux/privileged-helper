@@ -1,0 +1,5 @@
+#!/usr/bin/python3
+
+from privileged_helper import main
+
+raise SystemExit(main())

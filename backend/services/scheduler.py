@@ -13,14 +13,13 @@ from backend.discovery.engine import DiscoveryEngine, detect_network_context
 from backend.integrations.host_metrics import HostMetricsCollector
 from backend.services.retention_service import enforce_retention
 from backend.traffic.latency_service import sample_devices_latency
-from backend.traffic.tshark_service import TSharkService
 from backend.websocket.hub import WebSocketHub
 
 logger = logging.getLogger("netmon.scheduler")
 
 
 class MonitoringScheduler:
-    """Runs periodic discovery, latency, server metric, and opt-in traffic tasks."""
+    """Runs non-privileged periodic discovery, latency, and server metric tasks."""
 
     def __init__(
         self,
@@ -29,14 +28,12 @@ class MonitoringScheduler:
         ws_hub: WebSocketHub,
         discovery_engine: DiscoveryEngine,
         host_metrics: HostMetricsCollector,
-        tshark_service: TSharkService,
     ) -> None:
         self.settings = settings
         self.db_manager = db_manager
         self.ws_hub = ws_hub
         self.discovery_engine = discovery_engine
         self.host_metrics = host_metrics
-        self.tshark_service = tshark_service
         self._stop_event = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self.status_info: Dict[str, Any] = {
@@ -44,7 +41,6 @@ class MonitoringScheduler:
             "last_discovery": None,
             "last_latency": None,
             "last_server_metrics": None,
-            "last_traffic": None,
             "last_error": None,
         }
 
@@ -70,7 +66,6 @@ class MonitoringScheduler:
         last_discovery = 0.0
         last_latency = 0.0
         last_metrics = 0.0
-        last_traffic = 0.0
         last_retention = 0.0
 
         while not self._stop_event.is_set():
@@ -87,10 +82,6 @@ class MonitoringScheduler:
             if now - last_latency >= self.settings.latency_interval_seconds:
                 last_latency = now
                 self._safe_step("latency", self._step_latency)
-
-            if now - last_traffic >= 12.0:
-                last_traffic = now
-                self._safe_step("traffic", self._step_traffic)
 
             if now - last_retention >= 3600.0:
                 last_retention = now
@@ -120,6 +111,7 @@ class MonitoringScheduler:
             res = self.discovery_engine.run_scan(
                 db,
                 authorized_subnets=self.settings.authorized_subnets,
+                methods=["arp"],
                 enable_os_detection=self.settings.nmap_enable_os_detection,
                 offline_grace_seconds=max(180, self.settings.discovery_interval_seconds * 3),
             )
@@ -137,16 +129,6 @@ class MonitoringScheduler:
             samples = sample_devices_latency(db, gateway_ip=ctx.get("gateway_ip"))
             self.status_info["last_latency"] = len(samples)
             self.ws_hub.emit_threadsafe("latency_update", {"samples": samples})
-        finally:
-            db.close()
-
-    def _step_traffic(self) -> None:
-        db = self.db_manager.SessionLocal()
-        try:
-            res = self.tshark_service.capture_once(db, duration_seconds=4)
-            self.status_info["last_traffic"] = res
-            if res.get("status") == "ok":
-                self.ws_hub.emit_threadsafe("traffic_update", res)
         finally:
             db.close()
 

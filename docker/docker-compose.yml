@@ -1,5 +1,6 @@
 services:
   netmon-api:
+    platform: linux/amd64
     build:
       context: ..
       dockerfile: docker/Dockerfile
@@ -21,7 +22,8 @@ services:
       NETMON_AUTHORIZED_SUBNETS: "${NETMON_AUTHORIZED_SUBNETS:-}"
       NETMON_DATA_RETENTION_DAYS: "${NETMON_DATA_RETENTION_DAYS:-90}"
       NETMON_AUDIT_LOG_RETENTION_DAYS: "${NETMON_AUDIT_LOG_RETENTION_DAYS:-365}"
-      NETMON_ENABLE_WORKERS: "true"
+      NETMON_ENABLE_WORKERS: "false"
+      NETMON_CONTAINER_MODE: "true"
       NETMON_MQTT_ENABLED: "${NETMON_MQTT_ENABLED:-false}"
       NETMON_MQTT_BROKER: "${NETMON_MQTT_BROKER:-mosquitto}"
       NETMON_GLANCES_URL: "${NETMON_GLANCES_URL:-http://127.0.0.1:61208/api/4}"
@@ -38,39 +40,6 @@ services:
       timeout: 5s
       retries: 3
       start_period: 15s
-
-  # Dedicated least-privilege discovery & metadata collector
-  # Grants ONLY NET_RAW + NET_ADMIN (never privileged: true).
-  # On native Linux hosts, uncomment network_mode: host for direct L2 ARP/mDNS/TShark visibility.
-  netmon-collector:
-    build:
-      context: ..
-      dockerfile: docker/Dockerfile
-    container_name: netmon-collector
-    restart: unless-stopped
-    user: "0:0"
-    cap_drop:
-      - ALL
-    cap_add:
-      - NET_RAW
-      - NET_ADMIN
-    security_opt:
-      - no-new-privileges:true
-    environment:
-      NETMON_DATA_DIR: "/data"
-      NETMON_DATABASE_URL: "${NETMON_DATABASE_URL:-sqlite:////data/netmon.db}"
-      NETMON_AUTHORIZED_SUBNETS: "${NETMON_AUTHORIZED_SUBNETS:-}"
-      NETMON_DISCOVERY_INTERVAL_SECONDS: "${NETMON_DISCOVERY_INTERVAL_SECONDS:-120}"
-      NETMON_LATENCY_INTERVAL_SECONDS: "${NETMON_LATENCY_INTERVAL_SECONDS:-30}"
-      NETMON_NMAP_ENABLE_OS_DETECTION: "${NETMON_NMAP_ENABLE_OS_DETECTION:-false}"
-    volumes:
-      - netmon_data:/data
-    command: ["python", "/app/collector.py"]
-    mem_limit: 384m
-    cpus: "0.75"
-    depends_on:
-      netmon-api:
-        condition: service_healthy
 
   # Optional PostgreSQL profile for larger deployments (`docker compose --profile postgres up`)
   postgres:

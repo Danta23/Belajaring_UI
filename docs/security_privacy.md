@@ -2,7 +2,7 @@
 
 ## Collection boundaries
 
-Netmon_UI is designed for authorized network observability. Discovery is limited to explicitly configured subnet(s). TShark capture is disabled until configured through the monitoring scope. Endpoint agents require pairing and expose pause/disable controls. Browser integrations collect domains and session durations only.
+Netmon_UI is designed for authorized network observability. Discovery is limited to explicitly confirmed private LAN subnets. TShark capture is disabled until configured through the monitoring scope and requires fresh OS authorization for each sample. Endpoint agents require pairing and expose pause/disable controls. Browser integrations collect domains and session durations only.
 
 The system does not implement:
 
@@ -27,7 +27,9 @@ The desktop's optional “Remember this device” option stores only the expirin
 
 ## Network capabilities
 
-Docker discovery runs in a separate container with only `NET_RAW` and `NET_ADMIN`, not privileged mode. It cannot see every switched-LAN peer unless the host interface, mirror/SPAN port, or flow exporter makes that traffic observable.
+The Arch-based Docker API runs as an unprivileged account with all Linux capabilities dropped and background workers disabled. It cannot invoke the host's Polkit, UAC, or macOS authorization dialog, so packet capture is disabled in Docker. Manual Nmap discovery is restricted to confirmed private subnets, but Docker network isolation may limit visibility.
+
+Native packet capture uses a root-owned helper that accepts only a selected interface, a 2–20 second duration, a bounded packet count, and a validated BPF filter. It runs `dumpcap` and TShark as a short-lived child process; decoded metadata is returned to the unprivileged backend and raw packet data is not persisted. Authentication is delegated to Polkit, macOS authorization, or Windows UAC for each operation. Cancellation and missing helpers fail closed. No sudo password is requested, stored, or logged by Netmon_UI.
 
 ## Retention and deletion
 

@@ -43,7 +43,17 @@ docker compose -f docker/docker-compose.yml down -v
 
 With SQLite, stop the backend and copy `netmon.db` plus the secret-key file from the data directory. With Docker, use an equivalent backup of the `netmon_data` volume or the administrative backup API.
 
-Restore a SQLite database only while the backend and collector are stopped, then verify ownership and permissions before restarting.
+Restore a SQLite database only while the backend is stopped, then verify ownership and permissions before restarting.
+
+## Privileged capture helper
+
+The desktop and backend run as the signed-in user. Captures require the separate, root-owned helper and a fresh OS authorization for each sample:
+
+- Arch/Debian: install the package with Polkit and a Polkit authentication agent available in the active desktop session.
+- macOS: run `Install-Netmon-Privileged-Helper.pkg` from the generated DMG; install Wireshark in `/Applications`.
+- Windows: use the machine-wide installer; install Wireshark under Program Files. UAC prompts for each sample.
+
+The helper only runs a bounded metadata capture using `dumpcap` and TShark. It rejects arbitrary commands. If the helper or native authorization service is unavailable, the operation fails closed. Docker deployments do not support privileged capture.
 
 ## Removal
 

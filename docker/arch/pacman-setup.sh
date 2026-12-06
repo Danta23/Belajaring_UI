@@ -19,7 +19,6 @@ pacman -S --noconfirm --needed \
     python-aiosqlite \
     python-multipart \
     nmap \
-    wireshark-cli \
     gping \
     speedtest-cli \
     glances \
@@ -28,7 +27,6 @@ pacman -S --noconfirm --needed \
     iproute2 \
     iputils \
     avahi \
-    libcap \
     sqlite
 
 # Clean pacman cache to keep image lightweight

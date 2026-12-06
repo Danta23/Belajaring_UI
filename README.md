@@ -102,9 +102,9 @@ Data is stored in named Docker volumes. Backups can be initiated through the API
 
 ## Discovery and traffic safety
 
-Discovery and latency operations run only against configured authorized subnet(s). An empty subnet setting in the standalone discovery engine may use detected local networks, so configure `NETMON_AUTHORIZED_SUBNETS` whenever the monitored scope must be restricted.
+Discovery requires an explicit confirmation, is restricted to private subnets configured in `NETMON_AUTHORIZED_SUBNETS` (or detected private LANs when none are configured), and rejects public or out-of-scope targets. Background discovery is limited to the local ARP cache.
 
-TShark capture is disabled by default and requires an explicit interface and authorization scope. Docker's collector only receives the additional network capabilities needed for discovery and metadata collection; it is not privileged by default.
+TShark capture is disabled by default. Each sample requires confirmation of its interface and authorized subnet scope, followed by the operating system's native authorization dialog. A root-owned, command-restricted helper runs `dumpcap` for at most 20 seconds and 1,000 packets, pipes the capture directly to TShark, and returns metadata only. Netmon_UI never asks for or stores a sudo password. Install the platform helper using the OS package/installer; if it is absent or authorization is canceled, capture fails closed. Docker runs the Arch-based API as an unprivileged user with all capabilities dropped; it does not attempt host authorization or packet capture.
 
 Switched LAN visibility is limited to traffic visible at the monitoring interface. Monitoring traffic from multiple hosts may require router flow export, a managed switch mirror/SPAN port, or a properly positioned gateway collector.
 

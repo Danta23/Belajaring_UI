@@ -12,23 +12,23 @@ If it fails, inspect environment variables, database permissions, and logs.
 
 ```bash
 docker compose -f docker/docker-compose.yml logs --tail=200 netmon-api
-docker compose -f docker/docker-compose.yml logs --tail=200 netmon-collector
 ```
 
 ## Discovery returns no devices
 
 - Confirm `NETMON_AUTHORIZED_SUBNETS` contains the intended CIDR
 - Confirm Nmap is installed and executable
-- Confirm the process has network discovery permission
-- Confirm the Docker collector is on a network-visible host interface
+- Confirm the requested private subnet is inside `NETMON_AUTHORIZED_SUBNETS`
+- Docker discovery is limited by the container's network namespace and has no elevated capabilities
 - Remember that Docker Desktop and switched LANs can prevent L2 visibility
 
 ## TShark capture is unavailable
 
-- Confirm `tshark` is installed
+- Confirm Wireshark's `dumpcap` and TShark are installed in the expected system location
 - Choose a real interface returned by the capture API
 - Explicitly enable the monitoring scope
-- Confirm packet-capture permissions
+- Install the platform privileged-helper package and its Polkit/UAC/macOS authorization support
+- Confirm the helper is installed in its trusted system location; Docker capture is intentionally disabled
 - Configure a mirror/SPAN port or flow exporter for traffic not visible at the monitor host
 
 ## Login fails

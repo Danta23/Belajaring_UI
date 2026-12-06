@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -61,7 +62,6 @@ def create_app(settings: Optional[BackendSettings] = None) -> FastAPI:
         ws_hub=ws_hub,
         discovery_engine=discovery_engine,
         host_metrics=host_metrics,
-        tshark_service=tshark_service,
     )
     mqtt_bridge = MqttTelemetryBridge(
         settings=cfg,
@@ -84,11 +84,21 @@ def create_app(settings: Optional[BackendSettings] = None) -> FastAPI:
             db_manager.dispose()
             logger.info("Netmon_UI backend shut down cleanly")
 
+    fastapi_options: dict[str, object] = {}
+    if "telemetry" in inspect.signature(FastAPI).parameters:
+        fastapi_options["telemetry"] = {
+            "tracing": False,
+            "metrics": False,
+            "logs": False,
+            "operation_spans": False,
+        }
+
     app = FastAPI(
         title="Netmon_UI API",
         version=cfg.version,
         description="Self-hosted authorized local network monitoring & device intelligence backend",
         lifespan=lifespan,
+        **fastapi_options,
     )
     app.state.settings = cfg
     app.state.db_manager = db_manager

@@ -19,10 +19,8 @@ RUN groupadd -g 1000 netmon && \
 WORKDIR /app
 COPY backend /app/backend
 COPY agents /app/agents
-COPY docker/arch/collector.py /app/collector.py
-COPY docker/arch/entrypoint.sh /entrypoint.sh
 COPY pyproject.toml /app/pyproject.toml
-RUN chmod +x /entrypoint.sh && chown -R netmon:netmon /app
+RUN chown -R netmon:netmon /app
 
 EXPOSE 8745
 
@@ -32,5 +30,4 @@ HEALTHCHECK --interval=20s --timeout=5s --start-period=15s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8745/api/health', timeout=3).read()"
 
 USER netmon
-ENTRYPOINT ["/entrypoint.sh"]
 CMD ["python", "-m", "backend.main"]

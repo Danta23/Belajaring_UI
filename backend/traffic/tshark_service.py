@@ -11,9 +11,18 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 import psutil
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from backend.models.orm import Device, DnsStat, MonitoringScope, TrafficFlow
+from backend.discovery.engine import detect_network_context
+from backend.security.network_scope import validate_private_lan_subnets
+from backend.security.privileged_ops import (
+    AuthorizationCancelled,
+    PrivilegedOperationError,
+    capture_metadata,
+    capture_supported,
+)
 
 
 _IFACE_LINE_RE = re.compile(r"^\s*\d+\.\s+([^\s(]+)(?:\s+\((.+)\))?")
@@ -170,7 +179,20 @@ class TSharkService:
     def available(self) -> bool:
         return shutil.which("tshark") is not None
 
-    def capture_once(self, db: Session, duration_seconds: int = 5) -> Dict[str, Any]:
+    def capture_support(self) -> Tuple[bool, str]:
+        supported, reason = capture_supported()
+        if not self.available():
+            if supported:
+                return supported, reason
+            return False, "tshark is not installed."
+        return supported, reason
+
+    def capture_once(
+        self,
+        db: Session,
+        duration_seconds: int = 5,
+        authorized_subnets: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
         import json
 
         scope = get_or_create_scope(db)
@@ -178,73 +200,44 @@ class TSharkService:
             return {"status": "disabled", "flows_recorded": 0, "dns_recorded": 0}
         if not scope.interface_name:
             return {"status": "unconfigured_interface", "flows_recorded": 0, "dns_recorded": 0}
-
-        tshark = shutil.which("tshark")
-        if not tshark:
-            self.last_error = "tshark binary not found"
-            return {"status": "unavailable", "error": self.last_error, "flows_recorded": 0}
-
-        cmd = [
-            tshark,
-            "-i",
-            scope.interface_name,
-            "-n",
-            "-Q",
-            "-a",
-            f"duration:{max(2, min(30, duration_seconds))}",
-            "-T",
-            "fields",
-            "-e",
-            "frame.time_epoch",
-            "-e",
-            "ip.src",
-            "-e",
-            "ipv6.src",
-            "-e",
-            "ip.dst",
-            "-e",
-            "ipv6.dst",
-            "-e",
-            "_ws.col.Protocol",
-            "-e",
-            "tcp.srcport",
-            "-e",
-            "udp.srcport",
-            "-e",
-            "tcp.dstport",
-            "-e",
-            "udp.dstport",
-            "-e",
-            "frame.len",
-            "-e",
-            "dns.qry.name",
-            "-e",
-            "dns.qry.type",
-        ]
-        if scope.capture_filter.strip():
-            cmd.extend(["-f", scope.capture_filter.strip()])
-
         try:
-            proc = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                timeout=duration_seconds + 8,
+            authorized_subnets = validate_private_lan_subnets(
+                json.loads(scope.authorized_subnets_json or "[]"),
+                authorized_subnets or [],
+                detect_network_context().get("subnets", []),
             )
-            if proc.returncode != 0 and not proc.stdout.strip():
-                self.last_error = (proc.stderr or f"tshark exited {proc.returncode}").strip()
-                return {
-                    "status": "error",
-                    "error": self.last_error,
-                    "flows_recorded": 0,
-                    "dns_recorded": 0,
-                }
-        except Exception as exc:
+            network_filter = " or ".join(
+                f"net {subnet}" for subnet in authorized_subnets
+            )
+            user_filter = scope.capture_filter.strip()
+            capture_filter = f"({network_filter})"
+            if user_filter:
+                capture_filter = f"{capture_filter} and ({user_filter})"
+            output = capture_metadata(
+                scope.interface_name,
+                max(2, min(20, duration_seconds)),
+                capture_filter,
+            )
+        except AuthorizationCancelled as exc:
             self.last_error = str(exc)
-            return {"status": "error", "error": self.last_error, "flows_recorded": 0}
+            return {
+                "status": "authorization_cancelled",
+                "error": self.last_error,
+                "flows_recorded": 0,
+                "dns_recorded": 0,
+            }
+        except (HTTPException, PrivilegedOperationError, ValueError) as exc:
+            self.last_error = str(getattr(exc, "detail", exc))
+            return {
+                "status": "error",
+                "error": self.last_error,
+                "flows_recorded": 0,
+                "dns_recorded": 0,
+            }
 
-        flows, dns_rows = parse_tshark_fields_output(proc.stdout, scope.interface_name)
-        authorized_subnets = json.loads(scope.authorized_subnets_json or "[]")
+        self.last_error = None
+        self.last_capture_at = datetime.now(timezone.utc)
+        flows, dns_rows = parse_tshark_fields_output(output, scope.interface_name)
         ip_device_map = {
             d.ipv4: d.id for d in db.query(Device.id, Device.ipv4).filter(Device.ipv4.isnot(None)).all()
         }

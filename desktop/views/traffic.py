@@ -50,6 +50,7 @@ class TrafficView(BaseView):
         self.lbl_scope_status.setObjectName("MutedText")
         scope_card.body_layout().addWidget(self.lbl_scope_status)
         self.page_layout.addWidget(scope_card)
+        self.authorized_subnets: list[str] = []
 
         charts = QtWidgets.QHBoxLayout()
         c1 = GlassCard("Protocol Breakdown")
@@ -89,6 +90,7 @@ class TrafficView(BaseView):
 
     def _apply_scope(self, scope: Dict[str, Any]) -> None:
         self.chk_enabled.setChecked(bool(scope.get("traffic_enabled")))
+        self.authorized_subnets = list(scope.get("authorized_subnets", []))
         self.ed_bpf.setText(scope.get("capture_filter", ""))
         self.cmb_iface.clear()
         current = scope.get("interface_name", "")
@@ -98,9 +100,17 @@ class TrafficView(BaseView):
         if idx >= 0:
             self.cmb_iface.setCurrentIndex(idx)
         err = scope.get("last_error")
-        self.lbl_scope_status.setText(
-            f"TShark installed: {scope.get('tshark_available')}  |  Last error: {err or 'None'}"
+        capture_reason = scope.get("capture_unavailable_reason", "")
+        self.btn_capture.setEnabled(bool(scope.get("capture_supported")))
+        status = (
+            f"TShark installed: {scope.get('tshark_available')}  |  "
+            f"Privileged capture: {'available' if scope.get('capture_supported') else 'unavailable'}"
         )
+        if capture_reason:
+            status += f"  |  {capture_reason}"
+        if err:
+            status += f"  |  Last error: {err}"
+        self.lbl_scope_status.setText(status)
 
     def _save_scope(self) -> None:
         iface = self.cmb_iface.currentData() or ""
@@ -117,6 +127,28 @@ class TrafficView(BaseView):
         )
 
     def _capture_now(self) -> None:
+        interface = self.cmb_iface.currentData() or ""
+        scope_text = ", ".join(self.authorized_subnets) or "No private LAN scope configured"
+        detail = (
+            "Operation: Metadata-only packet capture\n"
+            f"Interface: {interface or 'not selected'}\n"
+            f"Authorized network scope: {scope_text}\n"
+            "Duration: 4 seconds; at most 1,000 packets, truncated to 128 bytes.\n"
+            "Only decoded connection/DNS metadata is retained; packet payloads are not saved.\n\n"
+            "The operating system will ask for authorization before capture starts."
+        )
+        if not interface or not self.authorized_subnets:
+            self.status_message.emit("Choose an interface and authorized private LAN scope first.")
+            return
+        if QtWidgets.QMessageBox.question(
+            self,
+            "Authorize Metadata Capture",
+            detail,
+            QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
+            QtWidgets.QMessageBox.No,
+        ) != QtWidgets.QMessageBox.Yes:
+            self.status_message.emit("Capture canceled.")
+            return
         self.btn_capture.setEnabled(False)
         run_async(
             lambda: self.api.capture_traffic_once(4),

@@ -13,7 +13,7 @@ from backend.traffic.tshark_service import TSharkService, parse_tshark_fields_ou
 
 
 def test_tshark_disabled_by_default_and_scope_update(temp_backend, auth_headers):
-    app, client, _cfg = temp_backend
+    app, client, cfg = temp_backend
 
     scope = client.get("/api/traffic/scope", headers=auth_headers)
     assert scope.status_code == 200
@@ -26,6 +26,7 @@ def test_tshark_disabled_by_default_and_scope_update(temp_backend, auth_headers)
         assert res["status"] == "disabled"
 
     # Explicit opt-in update persists
+    cfg.authorized_subnets = ["10.23.0.0/24"]
     upd = client.put(
         "/api/traffic/scope",
         headers=auth_headers,
@@ -37,7 +38,41 @@ def test_tshark_disabled_by_default_and_scope_update(temp_backend, auth_headers)
         },
     )
     assert upd.status_code == 200
-    assert client.get("/api/traffic/scope", headers=auth_headers).json()["traffic_enabled"] is True
+    updated_scope = client.get("/api/traffic/scope", headers=auth_headers).json()
+    assert updated_scope["traffic_enabled"] is True
+    assert updated_scope["authorized_subnets"] == ["10.23.0.0/24"]
+
+    tsv = (
+        "1700000000.1\t10.23.0.10\t\t10.23.0.1\t\tDNS\t\t51234\t\t53\t74\tlan.test\t1\n"
+    )
+    with patch(
+        "backend.traffic.tshark_service.capture_metadata",
+        return_value=tsv,
+    ) as capture:
+        with app.state.db_manager.SessionLocal() as db:
+            result = TSharkService().capture_once(
+                db,
+                duration_seconds=4,
+                authorized_subnets=cfg.authorized_subnets,
+            )
+    assert result["status"] == "ok"
+    assert capture.call_args.args == (
+        "eth0",
+        4,
+        "(net 10.23.0.0/24) and (not port 22)",
+    )
+
+    rejected_scope = client.put(
+        "/api/traffic/scope",
+        headers=auth_headers,
+        json={
+            "traffic_enabled": True,
+            "interface_name": "eth0",
+            "capture_filter": "",
+            "authorized_subnets": ["192.168.1.0/24"],
+        },
+    )
+    assert rejected_scope.status_code == 403
 
 
 def test_parse_tshark_metadata_only_fields():

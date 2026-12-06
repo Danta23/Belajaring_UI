@@ -86,8 +86,28 @@ class DiscoveryView(BaseView):
     def _run_scan(self) -> None:
         subnets = [s.strip() for s in self.ed_subnets.text().split(",") if s.strip()]
         methods = [m for m, chk in self.method_checks.items() if chk.isChecked()]
+        if not methods:
+            self.lbl_diag.setText("Select at least one discovery method.")
+            return
+        scope_text = ", ".join(subnets) if subnets else "auto-detected authorized private LANs"
+        detail = (
+            "Operation: Network discovery\n"
+            f"Target scope: {scope_text}\n"
+            f"Methods: {', '.join(methods)}\n"
+            f"OS fingerprinting: {'enabled' if self.chk_os.isChecked() else 'disabled'}\n\n"
+            "Continue only for networks you own or are authorized to monitor."
+        )
+        if QtWidgets.QMessageBox.question(
+            self,
+            "Authorize Network Discovery",
+            detail,
+            QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
+            QtWidgets.QMessageBox.No,
+        ) != QtWidgets.QMessageBox.Yes:
+            self.lbl_diag.setText("Discovery canceled.")
+            return
         self.btn_run.setEnabled(False)
-        self.lbl_diag.setText("Scanning authorized LAN targets asynchronously...")
+        self.lbl_diag.setText(f"Scanning {scope_text} asynchronously...")
 
         run_async(
             lambda: self.api.trigger_discovery(

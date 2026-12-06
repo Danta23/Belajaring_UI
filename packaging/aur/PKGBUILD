@@ -24,6 +24,7 @@ depends=(
   'python-keyring'
 )
 optdepends=(
+  'polkit: Native per-operation authorization for metadata capture'
   'nmap: Authorized LAN discovery and service detection'
   'wireshark-cli: Opt-in TShark metadata-only traffic capture'
   'gping: Terminal latency visualization'
@@ -57,4 +58,10 @@ package() {
       "$pkgdir/usr/share/icons/hicolor/256x256/apps/netmon-ui.png"
   fi
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm755 packaging/linux/privileged-helper \
+    "$pkgdir/usr/libexec/netmon-ui/privileged-helper"
+  install -Dm644 backend/security/privileged_helper.py \
+    "$pkgdir/usr/libexec/netmon-ui/privileged_helper.py"
+  install -Dm644 packaging/linux/org.netmonui.privileged.policy \
+    "$pkgdir/usr/share/polkit-1/actions/org.netmonui.privileged.policy"
 }

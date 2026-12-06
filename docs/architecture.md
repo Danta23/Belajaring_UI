@@ -80,6 +80,6 @@ Every device attribute and telemetry series records its provenance (`source`) an
 ## 4. Network Visibility Boundaries
 
 Observing traffic across an entire LAN requires a suitable observation point:
-- **Linux Host (`network_mode: host`)**: Sees local broadcast/ARP/mDNS and traffic traversing the monitoring host interface.
+- **Linux Host**: Native packet capture uses a restricted, per-operation Polkit helper. The helper is installed separately and does not keep a privileged session.
 - **Switched LANs**: Unicast traffic between two other LAN hosts is isolated by switch ports unless the operator configures a managed switch SPAN/mirror port, router NetFlow/sFlow export, or gateway bridge.
-- **macOS Docker Desktop**: Containers run inside a Linux VM behind virtual networking (`gvproxy`), so Docker containers cannot directly perform L2 ARP/mDNS discovery on the host's physical `en0` LAN. On macOS, either run the backend natively on the host or pair a native host collector/agent while running the API/DB container.
+- **Docker Desktop**: Containers run behind virtual networking and cannot use the host's Polkit/UAC/macOS authorization dialog. The Arch API container drops all Linux capabilities; run the backend natively for user-authorized packet capture.

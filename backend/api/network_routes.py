@@ -7,7 +7,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from backend.discovery.engine import detect_network_context
@@ -30,6 +30,7 @@ from backend.security.auth import (
     owned_device_ids,
     visible_devices_query,
 )
+from backend.security.network_scope import validate_private_lan_subnets
 from backend.traffic.latency_service import gping_status, sample_devices_latency
 from backend.traffic.speedtest_service import _serialize_run, run_speedtest
 from backend.traffic.tshark_service import get_or_create_scope, list_capture_interfaces
@@ -254,13 +255,48 @@ def trigger_discovery_scan(
     auth: Dict = Depends(require_admin),
     db: Session = Depends(get_db_from_request),
 ):
-    subnets = body.subnets or request.app.state.settings.authorized_subnets
-    res = request.app.state.discovery_engine.run_scan(
-        db,
-        authorized_subnets=subnets,
-        methods=body.methods,
-        enable_os_detection=body.enable_os_detection,
+    methods = set(body.methods)
+    allowed_methods = {"arp", "icmp", "dns", "mdns", "ssdp", "nmap"}
+    if not methods or not methods.issubset(allowed_methods):
+        raise HTTPException(
+            status_code=400,
+            detail="Select at least one supported discovery method.",
+        )
+    subnets = validate_private_lan_subnets(
+        body.subnets,
+        request.app.state.settings.authorized_subnets,
+        detect_network_context().get("subnets", []),
     )
+    record_audit_event(
+        db,
+        actor=auth["user"].username,
+        action="discovery_scan_authorized",
+        details={
+            "subnets": subnets,
+            "methods": sorted(methods),
+            "os_detection": body.enable_os_detection,
+            "status": "started",
+        },
+    )
+    try:
+        res = request.app.state.discovery_engine.run_scan(
+            db,
+            authorized_subnets=subnets,
+            methods=sorted(methods),
+            enable_os_detection=body.enable_os_detection,
+        )
+    except Exception as exc:
+        record_audit_event(
+            db,
+            actor=auth["user"].username,
+            action="discovery_scan_failed",
+            details={
+                "subnets": subnets,
+                "methods": sorted(methods),
+                "error_type": type(exc).__name__,
+            },
+        )
+        raise
     record_audit_event(
         db,
         actor=auth["user"].username,
@@ -278,13 +314,26 @@ def get_traffic_scope(
     db: Session = Depends(get_db_from_request),
 ):
     scope = get_or_create_scope(db, request.app.state.settings.authorized_subnets)
+    try:
+        authorized_subnets = validate_private_lan_subnets(
+            json.loads(scope.authorized_subnets_json or "[]"),
+            request.app.state.settings.authorized_subnets,
+            detect_network_context().get("subnets", []),
+        )
+    except HTTPException as exc:
+        if exc.status_code != 400 or not str(exc.detail).startswith("No authorized private LAN"):
+            raise
+        authorized_subnets = []
+    capture_supported, capture_reason = request.app.state.tshark_service.capture_support()
     return {
         "traffic_enabled": scope.traffic_enabled,
         "interface_name": scope.interface_name,
         "capture_filter": scope.capture_filter,
-        "authorized_subnets": json.loads(scope.authorized_subnets_json or "[]"),
+        "authorized_subnets": authorized_subnets,
         "tshark_metadata_only": True,
         "tshark_available": request.app.state.tshark_service.available(),
+        "capture_supported": capture_supported,
+        "capture_unavailable_reason": capture_reason,
         "last_error": request.app.state.tshark_service.last_error,
         "available_interfaces": list_capture_interfaces(),
         "observation_note": (
@@ -302,10 +351,15 @@ def update_traffic_scope(
     db: Session = Depends(get_db_from_request),
 ):
     scope = get_or_create_scope(db, request.app.state.settings.authorized_subnets)
+    authorized_subnets = validate_private_lan_subnets(
+        body.authorized_subnets,
+        request.app.state.settings.authorized_subnets,
+        detect_network_context().get("subnets", []),
+    )
     scope.traffic_enabled = body.traffic_enabled
     scope.interface_name = body.interface_name.strip()
     scope.capture_filter = body.capture_filter.strip()
-    scope.authorized_subnets_json = json.dumps(body.authorized_subnets)
+    scope.authorized_subnets_json = json.dumps(authorized_subnets)
     scope.tshark_metadata_only = True
     scope.updated_by = auth["user"].username
     scope.updated_at = datetime.now(timezone.utc)
@@ -326,8 +380,35 @@ def capture_traffic_once(
     auth: Dict = Depends(require_admin),
     db: Session = Depends(get_db_from_request),
 ):
-    res = request.app.state.tshark_service.capture_once(db, duration_seconds=duration_seconds)
-    record_audit_event(db, actor=auth["user"].username, action="traffic_capture_once", details=res)
+    scope = get_or_create_scope(db, request.app.state.settings.authorized_subnets)
+    record_audit_event(
+        db,
+        actor=auth["user"].username,
+        action="traffic_capture_authorized",
+        details={
+            "interface": scope.interface_name,
+            "authorized_subnets": json.loads(scope.authorized_subnets_json or "[]"),
+            "duration_seconds": duration_seconds,
+            "status": "started",
+        },
+    )
+    res = request.app.state.tshark_service.capture_once(
+        db,
+        duration_seconds=duration_seconds,
+        authorized_subnets=request.app.state.settings.authorized_subnets,
+    )
+    record_audit_event(
+        db,
+        actor=auth["user"].username,
+        action="traffic_capture_once",
+        details={
+            "interface": scope.interface_name,
+            "duration_seconds": duration_seconds,
+            "status": res.get("status"),
+            "flows_recorded": res.get("flows_recorded", 0),
+            "dns_recorded": res.get("dns_recorded", 0),
+        },
+    )
     return res
 
 

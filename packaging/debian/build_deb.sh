@@ -9,7 +9,9 @@ OUT_DEB="$SCRIPT_DIR/dist/netmon-ui_1.0.0_all.deb"
 rm -rf "$PKG_ROOT"
 mkdir -p "$PKG_ROOT/DEBIAN" \
     "$PKG_ROOT/usr/lib/netmon-ui" \
+    "$PKG_ROOT/usr/libexec/netmon-ui" \
     "$PKG_ROOT/usr/bin" \
+    "$PKG_ROOT/usr/share/polkit-1/actions" \
     "$PKG_ROOT/usr/share/applications" \
     "$PKG_ROOT/usr/share/icons/hicolor/scalable/apps" \
     "$PKG_ROOT/usr/share/icons/hicolor/256x256/apps" \
@@ -23,6 +25,12 @@ install -m 755 "$SCRIPT_DIR/postrm" "$PKG_ROOT/DEBIAN/postrm"
 
 cp -R "$ROOT_DIR/desktop" "$ROOT_DIR/backend" "$ROOT_DIR/agents" "$PKG_ROOT/usr/lib/netmon-ui/"
 find "$PKG_ROOT/usr/lib/netmon-ui" -name "__pycache__" -type d -exec rm -rf {} +
+install -m 755 "$SCRIPT_DIR/../linux/privileged-helper" \
+    "$PKG_ROOT/usr/libexec/netmon-ui/privileged-helper"
+install -m 644 "$ROOT_DIR/backend/security/privileged_helper.py" \
+    "$PKG_ROOT/usr/libexec/netmon-ui/privileged_helper.py"
+install -m 644 "$SCRIPT_DIR/../linux/org.netmonui.privileged.policy" \
+    "$PKG_ROOT/usr/share/polkit-1/actions/org.netmonui.privileged.policy"
 
 cat > "$PKG_ROOT/usr/bin/netmon-ui" <<'EOF'
 #!/bin/sh
