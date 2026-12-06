@@ -16,6 +16,8 @@ dist/
 *.db-shm
 *.sqlite3
 .env
+.env.*
+!.env.example
 data/
 logs/
 .run/
@@ -38,6 +40,3 @@ packaging/**/src/
 # OS files
 .DS_Store
 Thumbs.db
-
-# Local editor preferences
-.vscode/settings.json
