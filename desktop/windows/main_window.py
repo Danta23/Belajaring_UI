@@ -43,6 +43,8 @@ def _should_refresh_view(event_type: str, view_key: str) -> bool:
         }
     if event_type in ("discovery_completed", "event_logged"):
         return view_key in ("overview", "devices", "events", "topology")
+    if event_type == "traffic_capture_completed":
+        return view_key in ("overview", "traffic", "web_analytics")
     if event_type == "server_metrics":
         return view_key in ("overview", "server")
     return False

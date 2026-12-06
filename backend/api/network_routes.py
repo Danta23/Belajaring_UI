@@ -327,6 +327,16 @@ def get_traffic_scope(
             raise
         authorized_subnets = []
     capture_supported, capture_reason = request.app.state.tshark_service.capture_support()
+    capture_status = request.app.state.scheduler.status_info.get("last_traffic_capture")
+    last_automatic_capture = (
+        {
+            key: capture_status[key]
+            for key in ("captured_at", "status", "flows_recorded", "dns_recorded")
+            if key in capture_status
+        }
+        if isinstance(capture_status, dict)
+        else None
+    )
     return {
         "traffic_enabled": scope.traffic_enabled,
         "interface_name": scope.interface_name,
@@ -337,6 +347,7 @@ def get_traffic_scope(
         "capture_supported": capture_supported,
         "capture_unavailable_reason": capture_reason,
         "last_error": request.app.state.tshark_service.last_error,
+        "last_automatic_capture": last_automatic_capture,
         "available_interfaces": list_capture_interfaces(),
         "observation_note": (
             "Metadata-only mode never records passwords, cookies, payloads, or decrypted HTTPS. "
@@ -411,6 +422,7 @@ def capture_traffic_once(
             "dns_recorded": res.get("dns_recorded", 0),
         },
     )
+    request.app.state.ws_hub.emit_threadsafe("traffic_capture_completed", res)
     return res
 
 

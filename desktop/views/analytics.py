@@ -46,7 +46,7 @@ class ApplicationAnalyticsView(BaseView):
 
         self.lbl_consent = QtWidgets.QLabel(
             "Foreground app names come from paired agents with application monitoring explicitly enabled; "
-            "this view refreshes when those agents sync."
+            "Wireshark cannot identify which app is in the foreground. This view refreshes when those agents sync."
         )
         self.lbl_consent.setObjectName("MutedText")
         self.lbl_consent.setWordWrap(True)
@@ -200,7 +200,8 @@ class WebsiteAnalyticsView(BaseView):
 
         self.lbl_privacy = QtWidgets.QLabel(
             "Domain-only browser activity comes from consent-enabled agents/extensions and refreshes on sync. "
-            "Netmon_UI never collects URL paths, query terms, cookies, or page contents."
+            "TShark DNS estimates appear below when scoped metadata capture is enabled; encrypted DNS/VPNs "
+            "may hide them. Netmon_UI never collects URL paths, query terms, cookies, or page contents."
         )
         self.lbl_privacy.setObjectName("MutedText")
         self.lbl_privacy.setWordWrap(True)
@@ -268,7 +269,12 @@ class WebsiteAnalyticsView(BaseView):
 
         c_d = GlassCard("Authorized Browser Domain Rankings")
         c_d.body_layout().addWidget(self.tbl_domains)
-        c_dns = GlassCard("DNS-Inferred Network Estimates (Distinct from Browser Extension Telemetry)")
+        c_dns = GlassCard(
+            "DNS Query Volume Estimates (Distinct from Browser Extension Telemetry)"
+        )
+        self.chart_dns = BarChartWidget()
+        self.chart_dns.set_palette(palette)
+        c_dns.body_layout().addWidget(self.chart_dns)
         c_dns.body_layout().addWidget(self.tbl_dns)
         self.page_layout.addWidget(c_d)
         self.page_layout.addWidget(c_dns)
@@ -277,6 +283,7 @@ class WebsiteAnalyticsView(BaseView):
         self.chart_bar.set_palette(palette)
         self.chart_browser.set_palette(palette)
         self.chart_cat.set_palette(palette)
+        self.chart_dns.set_palette(palette)
 
     def refresh(self) -> None:
         params = {
@@ -316,7 +323,18 @@ class WebsiteAnalyticsView(BaseView):
                 "browsers": lambda v, _r: ", ".join(v or []),
             },
         )
-        self.tbl_dns.set_rows(data.get("dns_estimates", []))
+        dns_estimates = data.get("dns_estimates", [])
+        self.chart_dns.set_items(
+            [
+                (
+                    item["domain"],
+                    float(item["query_count"]),
+                    f"{item['query_count']} DNS queries (estimate)",
+                )
+                for item in dns_estimates
+            ]
+        )
+        self.tbl_dns.set_rows(dns_estimates)
 
     def _export(self, fmt: str) -> None:
         path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Export Website Stats", f"netmon_websites.{fmt}", f"*.{fmt}")

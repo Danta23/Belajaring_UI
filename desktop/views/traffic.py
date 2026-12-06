@@ -23,13 +23,15 @@ class TrafficView(BaseView):
 
         scope_card = GlassCard(
             "TShark Metadata-Only Capture Scope (Opt-In)",
-            "Disabled by default. Never collects passwords, cookies, payloads, or decrypted HTTPS. "
+            "When enabled, captures a 4-second sample every 60 seconds and requests OS authorization "
+            "for each sample. An optional BPF filter may be blank, but capture always stays within "
+            "the configured authorized private LAN. Never collects passwords, cookies, payloads, or decrypted HTTPS. "
             "DNS observations are estimates, not proof of pages or apps viewed. Per-device app/domain activity "
             "requires a paired endpoint agent and explicit consent. Full LAN visibility requires router flow "
             "export or managed switch port mirroring.",
         )
         row = QtWidgets.QHBoxLayout()
-        self.chk_enabled = QtWidgets.QCheckBox("Enable Metadata Capture")
+        self.chk_enabled = QtWidgets.QCheckBox("Enable Automatic Metadata Samples")
         self.cmb_iface = QtWidgets.QComboBox()
         self.ed_bpf = QtWidgets.QLineEdit()
         self.ed_bpf.setPlaceholderText("Optional BPF filter (e.g., not port 22)")
@@ -110,6 +112,17 @@ class TrafficView(BaseView):
             status += f"  |  {capture_reason}"
         if err:
             status += f"  |  Last error: {err}"
+        if scope.get("traffic_enabled"):
+            status += "  |  Automatic 4-second sample every 60 seconds"
+        last_sample = scope.get("last_automatic_capture")
+        if last_sample:
+            status += (
+                f"  |  Last automatic sample: {last_sample.get('status', 'unknown')} "
+                f"({last_sample.get('flows_recorded', 0)} flows, "
+                f"{last_sample.get('dns_recorded', 0)} DNS records)"
+            )
+            if last_sample.get("error"):
+                status += f" — {last_sample['error']}"
         self.lbl_scope_status.setText(status)
 
     def _save_scope(self) -> None:

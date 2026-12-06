@@ -5,7 +5,7 @@
 | PyQt5 desktop | Supported target | Supported target | Supported | Supported |
 | Native agent | psutil inventory and foreground adapter | psutil inventory; foreground/permission limits documented | X11 foreground support; Wayland limited | X11 foreground support; Wayland limited |
 | Nmap discovery | Manual, confirmed, private authorized scope; unprivileged | Manual, confirmed, private authorized scope; unprivileged | Manual, confirmed, private authorized scope; unprivileged | Manual, confirmed, private authorized scope; unprivileged |
-| TShark metadata capture | Per-sample UAC helper; installed Wireshark CLI required | Per-sample macOS authorization helper; system Wireshark install required | Per-sample Polkit helper; package and Polkit agent required | Per-sample Polkit helper; package and Polkit agent required |
+| TShark metadata capture | Per-sample UAC authorization; automatic 4-second samples every 60 seconds when enabled; Wireshark CLI required | Per-sample macOS authorization; automatic 4-second samples every 60 seconds when enabled; system Wireshark install required | Per-sample Polkit authorization; automatic 4-second samples every 60 seconds when enabled; package and Polkit agent required | Per-sample Polkit authorization; automatic 4-second samples every 60 seconds when enabled; package and Polkit agent required |
 | Docker backend | Docker Desktop limitations apply; privileged capture disabled | Docker Desktop cannot expose host L2 directly; privileged capture disabled | Arch API container runs unprivileged; privileged capture disabled | Arch API container runs unprivileged; privileged capture disabled |
 | PostgreSQL | Optional | Optional | Optional | Optional |
 

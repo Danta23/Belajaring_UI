@@ -120,6 +120,7 @@ def create_app(settings: Optional[BackendSettings] = None) -> FastAPI:
         discovery_engine=discovery_engine,
         host_metrics=host_metrics,
     )
+    scheduler.set_tshark_service(tshark_service)
     mqtt_bridge = MqttTelemetryBridge(
         settings=cfg,
         db_manager=db_manager,

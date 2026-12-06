@@ -6,6 +6,7 @@ import ipaddress
 import re
 import shutil
 import subprocess
+import threading
 from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -175,6 +176,7 @@ class TSharkService:
     def __init__(self) -> None:
         self.last_error: Optional[str] = None
         self.last_capture_at: Optional[datetime] = None
+        self._capture_lock = threading.Lock()
 
     def available(self) -> bool:
         return shutil.which("tshark") is not None
@@ -192,6 +194,15 @@ class TSharkService:
         db: Session,
         duration_seconds: int = 5,
         authorized_subnets: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        with self._capture_lock:
+            return self._capture_once(db, duration_seconds, authorized_subnets)
+
+    def _capture_once(
+        self,
+        db: Session,
+        duration_seconds: int,
+        authorized_subnets: Optional[List[str]],
     ) -> Dict[str, Any]:
         import json
 

@@ -63,6 +63,30 @@ def test_tshark_disabled_by_default_and_scope_update(temp_backend, auth_headers)
         "(net 10.23.0.0/24) and (not port 22)",
     )
 
+    blank_filter_scope = client.put(
+        "/api/traffic/scope",
+        headers=auth_headers,
+        json={
+            "traffic_enabled": True,
+            "interface_name": "eth0",
+            "capture_filter": "",
+            "authorized_subnets": ["10.23.0.0/24"],
+        },
+    )
+    assert blank_filter_scope.status_code == 200
+    with patch(
+        "backend.traffic.tshark_service.capture_metadata",
+        return_value=tsv,
+    ) as capture:
+        with app.state.db_manager.SessionLocal() as db:
+            result = TSharkService().capture_once(
+                db,
+                duration_seconds=4,
+                authorized_subnets=cfg.authorized_subnets,
+            )
+    assert result["status"] == "ok"
+    assert capture.call_args.args == ("eth0", 4, "(net 10.23.0.0/24)")
+
     rejected_scope = client.put(
         "/api/traffic/scope",
         headers=auth_headers,
@@ -74,6 +98,47 @@ def test_tshark_disabled_by_default_and_scope_update(temp_backend, auth_headers)
         },
     )
     assert rejected_scope.status_code == 403
+
+
+def test_automatic_tshark_capture_runs_only_when_enabled(temp_backend, auth_headers):
+    app, client, cfg = temp_backend
+    cfg.authorized_subnets = ["10.23.0.0/24"]
+    scheduler = app.state.scheduler
+
+    scope_payload = {
+        "traffic_enabled": False,
+        "interface_name": "eth0",
+        "capture_filter": "",
+        "authorized_subnets": ["10.23.0.0/24"],
+    }
+    assert client.put(
+        "/api/traffic/scope", headers=auth_headers, json=scope_payload
+    ).status_code == 200
+
+    with patch.object(
+        app.state.tshark_service,
+        "capture_once",
+        return_value={"status": "ok", "flows_recorded": 1, "dns_recorded": 1},
+    ) as capture:
+        scheduler._step_traffic_capture()
+        assert scheduler._traffic_capture_thread is not None
+        scheduler._traffic_capture_thread.join(timeout=2)
+        assert not scheduler._traffic_capture_thread.is_alive()
+        capture.assert_not_called()
+
+        scope_payload["traffic_enabled"] = True
+        assert client.put(
+            "/api/traffic/scope", headers=auth_headers, json=scope_payload
+        ).status_code == 200
+        scheduler._step_traffic_capture()
+        assert scheduler._traffic_capture_thread is not None
+        scheduler._traffic_capture_thread.join(timeout=2)
+        assert not scheduler._traffic_capture_thread.is_alive()
+
+    capture.assert_called_once()
+    assert capture.call_args.kwargs["duration_seconds"] == 4
+    assert capture.call_args.kwargs["authorized_subnets"] == ["10.23.0.0/24"]
+    assert scheduler.status_info["last_traffic_capture"]["status"] == "ok"
 
 
 def test_parse_tshark_metadata_only_fields():
