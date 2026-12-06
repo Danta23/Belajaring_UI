@@ -1,0 +1,46 @@
+# Security and Privacy
+
+## Collection boundaries
+
+Netmon_UI is designed for authorized network observability. Discovery is limited to explicitly configured subnet(s). TShark capture is disabled until configured through the monitoring scope. Endpoint agents require pairing and expose pause/disable controls. Browser integrations collect domains and session durations only.
+
+The system does not implement:
+
+- keylogging
+- screenshots or screen recording
+- credential or cookie collection
+- private-message collection
+- URL path/query collection
+- HTTPS interception or certificate installation
+- covert process hiding
+- unauthorized access to devices
+
+## Authentication
+
+The backend uses scrypt password hashes, signed short-lived session tokens, hashed API tokens, role checks, one-time email verification tokens, device ownership, pairing tokens, and append-only audit events. Set a persistent high-entropy `NETMON_SECRET_KEY`; rotating it invalidates existing sessions.
+
+Change the initial admin password immediately after deployment. New member accounts require SMTP-backed email verification. The first-run administrator is configured locally and does not require an email address. Members see network-level aggregate summaries and only devices paired to their own account; administrators can view all devices. Application and domain telemetry is collected only with explicit endpoint consent.
+
+Bind the API to loopback unless LAN agent connections are required. For remote desktop access, use an SSH local port forward instead of exposing the API to the public internet. If the API must be reachable on the LAN, bind it to a private interface, restrict the port with the host firewall, and configure TLS for non-loopback HTTP connections. See [Remote access](remote_access.md).
+
+The desktop's optional “Remember this device” option stores only the expiring session token in a native OS credential manager. It never stores the account password and refuses non-native or plaintext keyring backends. Signing out revokes the session and removes the saved token.
+
+## Network capabilities
+
+Docker discovery runs in a separate container with only `NET_RAW` and `NET_ADMIN`, not privileged mode. It cannot see every switched-LAN peer unless the host interface, mirror/SPAN port, or flow exporter makes that traffic observable.
+
+## Retention and deletion
+
+Configure:
+
+- `NETMON_DATA_RETENTION_DAYS`
+- `NETMON_AUDIT_LOG_RETENTION_DAYS`
+
+Use the retention and purge administration endpoints to enforce removal of telemetry and obsolete history. The database backup/restore process is operator-controlled and should follow local data-handling policy.
+
+## Platform permissions
+
+- macOS: Accessibility and other OS permissions must be granted explicitly
+- Windows: foreground and network-information access depends on local security policy
+- Linux: Wayland compositors restrict foreground-window APIs
+- Browser: extensions require explicit installation and can be excluded or disabled by the operator

@@ -1,0 +1,122 @@
+"""Tests for desktop device inventory controls."""
+
+from PyQt5 import QtCore, QtWidgets
+
+from desktop.client import NetmonApiClient
+from desktop.settings import DesktopSettings
+from desktop.themes.engine import build_palette
+from desktop.views.devices import DEVICE_COLUMNS, DevicesView
+from desktop.windows.main_window import _should_refresh_view
+
+
+def test_choose_columns_opens_menu_at_cursor(qapp, monkeypatch):
+    positions = []
+    monkeypatch.setattr(
+        QtWidgets.QMenu,
+        "exec_",
+        lambda _menu, position: positions.append(position),
+    )
+    view = DevicesView(
+        NetmonApiClient(),
+        build_palette(DesktopSettings(theme_mode="dark")),
+    )
+
+    view._choose_columns()
+
+    assert len(positions) == 1
+    assert isinstance(positions[0], QtCore.QPoint)
+    view.close()
+
+
+def test_inventory_formats_reported_and_inferred_os_versions():
+    assert DevicesView._format_os_version(
+        "macOS",
+        {"os_version": "27.3", "data_source": "agent_reported"},
+    ) == "macOS 27.3"
+    assert DevicesView._format_os_version(
+        "Darwin",
+        {"os_version": None, "data_source": "network_inferred"},
+    ) == "Darwin (inferred)"
+
+
+def test_inventory_formats_agent_reported_kernel_with_os():
+    assert DevicesView._format_os_kernel(
+        "macOS",
+        {
+            "os_version": "27.3",
+            "data_source": "agent_reported",
+            "kernel_name": "Darwin",
+            "kernel_version": "27.3.0",
+        },
+    ) == "macOS 27.3 | Darwin 27.3.0"
+
+
+def test_inventory_formats_recent_agent_bandwidth_and_missing_data():
+    assert DevicesView._format_live_bandwidth(
+        {
+            "live_bandwidth": {
+                "source": "agent_reported",
+                "rx_bytes_per_sec": 2048,
+                "tx_bytes_per_sec": 512,
+                "timestamp": "2026-12-06T06:33:21+00:00",
+            }
+        }
+    ) == "RX 2.0 KB/s / TX 0.5 KB/s (06:33:21 UTC)"
+    assert DevicesView._format_live_bandwidth({"live_bandwidth": None}) == "No fresh agent data"
+
+
+def test_inventory_merges_real_bandwidth_for_paired_device(qapp):
+    view = DevicesView(
+        NetmonApiClient(),
+        build_palette(DesktopSettings(theme_mode="dark")),
+    )
+    view._apply_devices(
+        (
+            {
+                "total": 1,
+                "items": [
+                    {
+                        "id": 7,
+                        "display_name": "Test Mac",
+                        "status": "online",
+                        "ipv4": "192.0.2.10",
+                        "os_name": "macOS",
+                        "os_version": "27.3",
+                        "kernel_name": "Darwin",
+                        "kernel_version": "27.3.0",
+                        "data_source": "agent_reported",
+                        "agent_paired": True,
+                        "agent_paused": False,
+                        "latency_ms": None,
+                    }
+                ],
+            },
+            {
+                "per_device_bandwidth": [
+                    {
+                        "device_id": 7,
+                        "rx_bytes_per_sec": 2048,
+                        "tx_bytes_per_sec": 512,
+                        "source": "agent_reported",
+                        "timestamp": "2026-12-06T06:33:21+00:00",
+                    }
+                ]
+            },
+        )
+    )
+
+    bandwidth_column = next(
+        index for index, (key, _label) in enumerate(DEVICE_COLUMNS) if key == "live_bandwidth"
+    )
+    assert view.tbl.item(0, bandwidth_column).text().startswith("RX 2.0 KB/s / TX 0.5 KB/s")
+    assert view.tbl.item(0, DEVICE_COLUMNS.index(("os_name", "OS / Kernel"))).text() == (
+        "macOS 27.3 | Darwin 27.3.0"
+    )
+    view.close()
+
+
+def test_agent_telemetry_refreshes_opt_in_activity_views():
+    assert _should_refresh_view("agent_telemetry", "app_analytics")
+    assert _should_refresh_view("agent_telemetry", "web_analytics")
+    assert _should_refresh_view("agent_telemetry", "timeline")
+    assert not _should_refresh_view("discovery_completed", "web_analytics")

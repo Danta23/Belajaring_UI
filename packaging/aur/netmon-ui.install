@@ -1,0 +1,14 @@
+post_install() {
+  command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q || true
+  command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
+  echo "Netmon_UI installed. Start the backend with 'netmon-server' or Docker, then launch 'netmon-ui'."
+}
+
+post_upgrade() {
+  post_install
+}
+
+post_remove() {
+  command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q || true
+  command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
+}

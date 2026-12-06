@@ -1,0 +1,40 @@
+# Virtual environments and build artifacts
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# Local runtime state & secrets
+*.db
+*.db-wal
+*.db-shm
+*.sqlite3
+.env
+data/
+logs/
+.run/
+certs/*.key
+certs/*.pem
+certs/*.crt
+!certs/.gitkeep
+
+# Packaging outputs
+*.dmg
+*.app/
+*.deb
+*.pkg.tar.zst
+*.exe
+packaging/**/build/
+packaging/**/dist/
+packaging/**/pkg/
+packaging/**/src/
+
+# OS files
+.DS_Store
+Thumbs.db

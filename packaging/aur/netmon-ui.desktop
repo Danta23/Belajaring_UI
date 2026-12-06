@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Netmon_UI
+GenericName=Network Monitor
+Comment=Authorized Local Network Monitoring & Device Intelligence
+Exec=netmon-ui
+Icon=netmon-ui
+Terminal=false
+Categories=System;Network;Monitor;Qt;
+StartupNotify=true
+Keywords=network;lan;monitoring;devices;nmap;tshark;
