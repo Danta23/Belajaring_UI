@@ -112,3 +112,41 @@ def test_mac_randomization_correlation_continuity(temp_backend):
         assert evt is not None and evt["event_type"] == "device_identity_changed"
         assert db.query(Device).count() == 1
         assert db.query(EventLog).filter(EventLog.event_type == "device_identity_changed").count() == 1
+
+
+def test_discovery_updates_paired_network_device_instead_of_duplicate(temp_backend):
+    app, _client, _cfg = temp_backend
+    with app.state.db_manager.SessionLocal() as db:
+        paired = Device(
+            logical_key="network-pair:existing",
+            name="Galaxy Tab S10 FE",
+            ipv4="192.168.1.25",
+            pairing_mode="network_only",
+            browser_token_hash="hashed-browser-credential",
+            agent_paired=False,
+        )
+        duplicate = Device(
+            logical_key="mac:42:11:22:33:44:55",
+            name="Unknown Device",
+            ipv4="192.168.1.25",
+            mac_address="42:11:22:33:44:55",
+        )
+        db.add_all([paired, duplicate])
+        db.commit()
+        paired_id = paired.id
+
+        updated, created, _event = DiscoveryEngine()._reconcile_device(
+            db,
+            DiscoveredHost(
+                ipv4="192.168.1.25",
+                mac_address="42:11:22:33:44:55",
+                vendor="Private / Randomized MAC",
+                methods={"arp"},
+            ),
+            __import__("datetime").datetime.now(__import__("datetime").timezone.utc),
+        )
+
+        assert created is False
+        assert updated.id == paired_id
+        assert updated.mac_address == "42:11:22:33:44:55"
+        assert updated.manufacturer == "Private / Randomized MAC"

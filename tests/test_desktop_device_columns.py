@@ -60,6 +60,68 @@ def test_compact_inventory_columns_fit_desktop_viewport(qapp):
     qapp.processEvents()
 
     assert view.tbl.horizontalScrollBar().maximum() == 0
+    assert not view.tbl.isColumnHidden(
+        next(index for index, (key, _) in enumerate(DEVICE_COLUMNS) if key == "mac_address")
+    )
+    assert not view.tbl.isColumnHidden(
+        next(index for index, (key, _) in enumerate(DEVICE_COLUMNS) if key == "manufacturer")
+    )
+    view.close()
+
+
+def test_inventory_refresh_does_not_queue_overlapping_requests(qapp, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        "desktop.views.devices.run_async",
+        lambda _load, **kwargs: calls.append(kwargs),
+    )
+    view = DevicesView(
+        NetmonApiClient(),
+        build_palette(DesktopSettings(theme_mode="dark")),
+    )
+
+    view.refresh()
+    view.refresh()
+    assert len(calls) == 1
+
+    calls[0]["on_error"]("test failure")
+    view.refresh()
+    assert len(calls) == 2
+    view.close()
+
+
+def test_inventory_shows_explicit_missing_mac_and_manufacturer(qapp):
+    view = DevicesView(
+        NetmonApiClient(),
+        build_palette(DesktopSettings(theme_mode="dark")),
+        settings=DesktopSettings(
+            visible_device_columns=["mac_address", "manufacturer"]
+        ),
+    )
+    view._apply_devices(
+        (
+            {
+                "total": 1,
+                "items": [
+                    {
+                        "id": 1,
+                        "mac_address": None,
+                        "manufacturer": None,
+                    }
+                ],
+            },
+            {"per_device_bandwidth": []},
+        )
+    )
+
+    mac_column = next(
+        index for index, (key, _) in enumerate(DEVICE_COLUMNS) if key == "mac_address"
+    )
+    manufacturer_column = next(
+        index for index, (key, _) in enumerate(DEVICE_COLUMNS) if key == "manufacturer"
+    )
+    assert view.tbl.item(0, mac_column).text() == "Not discovered"
+    assert view.tbl.item(0, manufacturer_column).text() == "Unknown"
     view.close()
 
 

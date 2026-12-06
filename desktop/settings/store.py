@@ -29,6 +29,17 @@ _DEFAULT_VISIBLE_DEVICE_COLUMNS = [
     "display_category",
     "latency_ms",
     "agent_paired",
+    "mac_address",
+    "manufacturer",
+]
+_PREVIOUS_COMPACT_DEVICE_COLUMNS = [
+    "display_name",
+    "status",
+    "ipv4",
+    "os_name",
+    "display_category",
+    "latency_ms",
+    "agent_paired",
 ]
 _LEGACY_VISIBLE_DEVICE_COLUMNS = [
     "display_name",
@@ -131,6 +142,7 @@ class DesktopSettings:
             filtered = {k: v for k, v in raw.items() if k in known}
             if filtered.get("visible_device_columns") in (
                 _LEGACY_VISIBLE_DEVICE_COLUMNS,
+                _PREVIOUS_COMPACT_DEVICE_COLUMNS,
                 _ALL_VISIBLE_DEVICE_COLUMNS,
             ):
                 filtered["visible_device_columns"] = list(

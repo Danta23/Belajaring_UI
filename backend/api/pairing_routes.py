@@ -19,6 +19,7 @@ import qrcode
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from backend.discovery.engine import detect_network_context
@@ -720,11 +721,28 @@ def approve_pairing_request(
     is_network_only = row.pairing_mode == "network_only"
     logical_key = f"network-pair:{row.id}" if is_network_only else f"agent:{row.agent_id}"
     existing = db.query(Device).filter(Device.logical_key == logical_key).first()
-    if existing and (existing.agent_paired or existing.browser_token_hash):
-        raise HTTPException(status_code=409, detail="This device is already paired.")
     pairing = db.query(PairingToken).filter(PairingToken.id == row.pairing_token_id).first()
     if not pairing or not pairing.created_by_user_id:
         raise HTTPException(status_code=409, detail="Pairing owner is unavailable.")
+    if existing is None and is_network_only and row.ipv4:
+        existing = (
+            db.query(Device)
+            .filter(
+                Device.ipv4 == row.ipv4,
+                Device.last_seen >= now - timedelta(minutes=5),
+                Device.agent_paired.is_(False),
+                Device.browser_token_hash.is_(None),
+                Device.agent_revoked_at.is_(None),
+                or_(
+                    Device.owner_user_id.is_(None),
+                    Device.owner_user_id == pairing.created_by_user_id,
+                ),
+            )
+            .order_by(Device.last_seen.desc())
+            .first()
+        )
+    if existing and (existing.agent_paired or existing.browser_token_hash):
+        raise HTTPException(status_code=409, detail="This device is already paired.")
     device = existing
     if device is None:
         device = Device(
@@ -769,12 +787,14 @@ def approve_pairing_request(
     device.monitoring_app_enabled = body.allow_app_tracking
     device.monitoring_web_enabled = body.allow_web_tracking
     device.software_inventory_enabled = body.allow_software_inventory
-    device.hostname = row.hostname
+    device.hostname = row.hostname or device.hostname
+    if not device.custom_name:
+        device.name = row.hostname or device.name
     device.ipv4 = row.ipv4
-    device.mac_address = row.mac_address
-    device.os_name = row.os_name
-    device.os_version = row.os_version
-    device.category = row.category
+    device.mac_address = row.mac_address or device.mac_address
+    device.os_name = row.os_name or device.os_name
+    device.os_version = row.os_version or device.os_version
+    device.category = row.category or device.category
     device.data_source = "browser_reported" if is_network_only else "agent_reported"
     device.status = "online" if is_network_only else "unknown"
     if is_network_only:

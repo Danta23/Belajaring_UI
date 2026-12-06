@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from unittest.mock import patch
 
 from backend.models.orm import Device, DeviceInterfaceMetric
+from backend.discovery.engine import DiscoveredHost
 from backend.traffic.latency_service import parse_ping_output, sample_devices_latency
 from backend.traffic.speedtest_service import run_speedtest
 from backend.traffic.tshark_service import TSharkService, parse_tshark_fields_output
@@ -131,7 +132,16 @@ def test_latency_sampling_recovers_unknown_network_only_device(temp_backend):
                 "packet_loss_pct": 0.0,
                 "tool": "icmp_ping",
             },
-        ) as probe:
+        ) as probe, patch(
+            "backend.traffic.latency_service.discover_arp_cache",
+            return_value=[
+                DiscoveredHost(
+                    ipv4="192.168.1.25",
+                    mac_address="42:11:22:33:44:55",
+                    methods={"arp"},
+                )
+            ],
+        ):
             samples = sample_devices_latency(db)
 
         probe.assert_called_once_with("192.168.1.25", count=2)
@@ -140,6 +150,9 @@ def test_latency_sampling_recovers_unknown_network_only_device(temp_backend):
         assert device.status == "online"
         assert device.latency_ms == 4.2
         assert device.last_seen is not None
+        assert device.mac_address == "42:11:22:33:44:55"
+        assert device.mac_randomized is True
+        assert device.manufacturer == "Private / Randomized MAC"
 
 
 def test_speedtest_run_persistence(temp_backend, auth_headers):

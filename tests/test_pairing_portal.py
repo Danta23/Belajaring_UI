@@ -361,6 +361,16 @@ def test_browser_pairing_registers_network_only_device_and_revokes_credential(
         assert pending.agent_public_key == ""
         assert not pending.consent_app_tracking
         assert not pending.consent_web_tracking
+        discovered = Device(
+            logical_key="ip:127.0.0.1",
+            name="Android",
+            ipv4=pending.ipv4,
+            mac_address="42:11:22:33:44:55",
+            manufacturer="Private / Randomized MAC",
+        )
+        db.add(discovered)
+        db.commit()
+        discovered_id = discovered.id
 
     approved = client.post(
         f"/api/pairing/requests/{pairing['request_id']}/approve",
@@ -377,6 +387,7 @@ def test_browser_pairing_registers_network_only_device_and_revokes_credential(
     assert poll_response.status_code == 200
     result = poll_response.json()
     assert result["status"] == "approved"
+    assert result["device_id"] == discovered_id
     assert result["network_credential"].startswith("nmd_")
     assert result["capabilities"] == {
         "network_presence": True,
@@ -393,6 +404,8 @@ def test_browser_pairing_registers_network_only_device_and_revokes_credential(
         assert registered_device.browser_token_hash != result["network_credential"]
         assert registered_device.status == "online"
         assert registered_device.last_seen is not None
+        assert registered_device.mac_address == "42:11:22:33:44:55"
+        assert registered_device.manufacturer == "Private / Randomized MAC"
 
     browser_headers = {"Authorization": f"Bearer {result['network_credential']}"}
     device_info = client.get("/api/pairing/browser-device", headers=browser_headers)

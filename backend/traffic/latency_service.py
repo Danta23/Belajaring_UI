@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import platform
 import re
 import shutil
@@ -14,11 +15,14 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
+from backend.discovery.engine import discover_arp_cache
+from backend.discovery.mac_vendor import MacVendorLookup, is_randomized_mac, normalize_mac
 from backend.models.orm import Device, EventLog, LatencySample
 
 
 _RTT_LINE_RE = re.compile(r"time[=<]\s*([0-9]+(?:\.[0-9]+)?)\s*ms", re.IGNORECASE)
 _LOSS_RE = re.compile(r"([0-9]+(?:\.[0-9]+)?)%\s*(?:packet\s*)?loss", re.IGNORECASE)
+_MAC_VENDOR_LOOKUP = MacVendorLookup()
 
 
 def gping_status() -> Dict[str, Any]:
@@ -122,7 +126,7 @@ def measure_host_latency(target_host: str, count: int = 3) -> Dict[str, Any]:
 
 
 def sample_devices_latency(db: Session, gateway_ip: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Probe online devices and gateway, persist LatencySample records."""
+    """Probe online devices, unknown network-only devices, and gateway."""
     devices = (
         db.query(Device)
         .filter(
@@ -188,5 +192,26 @@ def sample_devices_latency(db: Session, gateway_ip: Optional[str] = None) -> Lis
                 **stats,
             }
         )
+
+    discovered_macs = {
+        host.ipv4: normalize_mac(host.mac_address)
+        for host in discover_arp_cache()
+        if host.ipv4 and host.mac_address
+    }
+    for dev in devices:
+        mac = discovered_macs.get(dev.ipv4)
+        if not mac or mac == "00:00:00:00:00:00":
+            continue
+        if dev.mac_address and dev.mac_address != mac:
+            previous_macs = json.loads(dev.previous_macs_json or "[]")
+            if dev.mac_address not in previous_macs:
+                previous_macs.append(dev.mac_address)
+            dev.previous_macs_json = json.dumps(previous_macs[-20:])
+        dev.mac_address = mac
+        dev.mac_randomized = is_randomized_mac(mac)
+        manufacturer = _MAC_VENDOR_LOOKUP.lookup(mac)
+        if manufacturer:
+            dev.manufacturer = manufacturer
+
     db.commit()
     return results

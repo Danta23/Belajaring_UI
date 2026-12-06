@@ -47,10 +47,10 @@ Netmon_UI follows a strict decoupled three-tier architecture designed around tra
 - `security/`: Password hashing (`hashlib.scrypt` with per-password random salts), HMAC-SHA256 bearer session tokens, hashed API tokens, single-use web pairing grants/codes, device-specific Ed25519 request signatures with replay nonces, private-LAN scope checks, role enforcement, and append-only audit logging.
 - `discovery/`:
   - `mac_vendor.py`: Parses Nmap's `nmap-mac-prefixes` database (with built-in fallback prefixes) and detects locally administered (randomized) MAC addresses (`(first_octet & 0x02) != 0`).
-  - `engine.py`: Runs ARP table parsing, ICMP reachability, reverse DNS, mDNS/DNS-SD discovery, SSDP M-SEARCH discovery, Nmap XML scan parsing, router API adapter hooks, device categorization with confidence levels, and randomized-MAC correlation.
+  - `engine.py`: Runs ARP table parsing, ICMP reachability, reverse DNS, mDNS/DNS-SD discovery, SSDP M-SEARCH discovery, Nmap XML scan parsing, router API adapter hooks, device categorization with confidence levels, and randomized-MAC correlation. LAN observations enrich browser-paired devices by IP; randomized MACs are reported as private rather than assigned a guessed manufacturer.
 - `traffic/`:
   - `tshark_service.py`: Metadata-only capture wrapper around `tshark` (`-T fields` limited to timestamps, L3/L4 addresses, protocol, frame length, and DNS query hostnames — never payloads, cookies, HTTP bodies, or TLS interception). Disabled by default until an administrator explicitly configures an interface and enables scope.
-  - `latency_service.py`: Latency and packet-loss sampler using `gping` / system `ping` statistics.
+  - `latency_service.py`: Latency and packet-loss sampler using `gping` / system `ping` statistics; refreshes MAC/vendor metadata from the local neighbor table after probes.
   - `speedtest_service.py`: Server internet WAN speed runner wrapping `speedtest-cli --json` (kept strictly separated from per-device LAN traffic).
 - `analytics/`: Aggregates foreground application sessions and domain-only browser visits into daily, weekly, monthly, trend, browser-breakdown, and category statistics with CSV/JSON export.
 - `integrations/`: Glances v4 API client with local `psutil` fallback and optional `paho-mqtt` subscriber for authorized agent telemetry.

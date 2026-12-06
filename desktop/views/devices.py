@@ -46,6 +46,7 @@ class DevicesView(BaseView):
         self._page = 1
         self._page_size = 50
         self._total = 0
+        self._refresh_in_flight = False
 
         hdr = QtWidgets.QHBoxLayout()
         t = QtWidgets.QLabel("Devices Inventory")
@@ -114,7 +115,8 @@ class DevicesView(BaseView):
 
         self.lbl_data_note = QtWidgets.QLabel(
             "Verified OS, kernel, model, and live RX/TX require a paired endpoint agent. "
-            "Network-only OS labels are estimates; RX/TX covers the device's interfaces."
+            "Network-only OS labels are estimates; MAC/vendor details depend on LAN discovery "
+            "and randomized MACs may hide the manufacturer."
         )
         self.lbl_data_note.setObjectName("MutedText")
         self.lbl_data_note.setWordWrap(True)
@@ -123,19 +125,19 @@ class DevicesView(BaseView):
         self.tbl = SortableTable(DEVICE_COLUMNS)
         self.tbl.setMinimumHeight(420)
         column_widths = {
-            "display_name": 160,
-            "status": 85,
-            "ipv4": 125,
-            "device_model": 155,
-            "os_name": 220,
+            "display_name": 125,
+            "status": 65,
+            "ipv4": 100,
+            "device_model": 145,
+            "os_name": 130,
             "live_bandwidth": 190,
-            "display_category": 105,
-            "data_source": 135,
+            "display_category": 75,
+            "data_source": 115,
             "last_seen": 155,
-            "mac_address": 145,
-            "manufacturer": 130,
-            "latency_ms": 90,
-            "agent_paired": 90,
+            "mac_address": 130,
+            "manufacturer": 120,
+            "latency_ms": 70,
+            "agent_paired": 65,
         }
         for index, (key, _label) in enumerate(DEVICE_COLUMNS):
             if key in column_widths:
@@ -176,6 +178,9 @@ class DevicesView(BaseView):
             self.refresh()
 
     def refresh(self) -> None:
+        if self._refresh_in_flight:
+            return
+        self._refresh_in_flight = True
         status = self.cmb_status.currentText()
         cat = self.cmb_category.currentText()
         params = {
@@ -192,10 +197,15 @@ class DevicesView(BaseView):
         run_async(
             _load,
             on_success=self._apply_devices,
-            on_error=lambda err: self.status_message.emit(f"Device load error: {err}"),
+            on_error=self._on_load_error,
         )
 
+    def _on_load_error(self, error: str) -> None:
+        self._refresh_in_flight = False
+        self.status_message.emit(f"Device load error: {error}")
+
     def _apply_devices(self, payload: tuple[Dict[str, Any], Dict[str, Any]]) -> None:
+        self._refresh_in_flight = False
         res, traffic = payload
         self._total = int(res.get("total", 0))
         rates = {
@@ -217,6 +227,8 @@ class DevicesView(BaseView):
                 "device_model": lambda v, _r: v or "Not reported",
                 "live_bandwidth": lambda _v, r: self._format_live_bandwidth(r),
                 "latency_ms": lambda v, _r: f"{v:.1f}" if v is not None else "-",
+                "mac_address": lambda v, _r: v or "Not discovered",
+                "manufacturer": lambda v, _r: v or "Unknown",
                 "agent_paired": lambda v, r: ("Paused" if r.get("agent_paused") else "Paired") if v else "No",
                 "last_seen": lambda v, _r: str(v)[:19].replace("T", " "),
             },

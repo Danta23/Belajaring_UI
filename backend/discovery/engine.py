@@ -634,8 +634,21 @@ class DiscoveryEngine:
         device: Optional[Device] = None
         event_info: Optional[Dict[str, Any]] = None
 
+        # Prefer the explicitly paired network-only record over a duplicate discovery row.
+        if obs.ipv4:
+            device = (
+                db.query(Device)
+                .filter(
+                    Device.ipv4 == obs.ipv4,
+                    Device.pairing_mode == "network_only",
+                    Device.browser_token_hash.isnot(None),
+                    Device.agent_revoked_at.is_(None),
+                )
+                .first()
+            )
+
         # 1. Exact MAC match
-        if norm_mac:
+        if device is None and norm_mac:
             device = db.query(Device).filter(Device.mac_address == norm_mac).first()
 
         # 2. Match against previous MAC history (supports MAC randomization continuity)
@@ -719,27 +732,30 @@ class DiscoveryEngine:
 
         # Existing device update
         was_offline = device.status == "offline"
-        if norm_mac and device.mac_address and norm_mac != device.mac_address:
-            prev_macs = json.loads(device.previous_macs_json or "[]")
-            if device.mac_address not in prev_macs:
-                prev_macs.append(device.mac_address)
-            device.previous_macs_json = json.dumps(prev_macs[-20:])
+        old_mac = device.mac_address
+        if norm_mac and norm_mac != old_mac:
+            if old_mac:
+                prev_macs = json.loads(device.previous_macs_json or "[]")
+                if old_mac not in prev_macs:
+                    prev_macs.append(old_mac)
+                device.previous_macs_json = json.dumps(prev_macs[-20:])
             device.mac_address = norm_mac
             device.mac_randomized = randomized
-            ev = EventLog(
-                event_type="device_identity_changed",
-                severity="info",
-                device_id=device.id,
-                title=f"MAC updated for {device.custom_name or device.name}",
-                message=(
-                    "Observed locally administered / randomized MAC address change; "
-                    "correlated cleanly without flagging as unauthorized."
-                    if randomized
-                    else f"MAC address updated to {norm_mac}."
-                ),
-            )
-            db.add(ev)
-            event_info = {"event_type": "device_identity_changed", "device_id": device.id, "title": ev.title}
+            if old_mac:
+                ev = EventLog(
+                    event_type="device_identity_changed",
+                    severity="info",
+                    device_id=device.id,
+                    title=f"MAC updated for {device.custom_name or device.name}",
+                    message=(
+                        "Observed locally administered / randomized MAC address change; "
+                        "correlated cleanly without flagging as unauthorized."
+                        if randomized
+                        else f"MAC address updated to {norm_mac}."
+                    ),
+                )
+                db.add(ev)
+                event_info = {"event_type": "device_identity_changed", "device_id": device.id, "title": ev.title}
 
         device.ipv4 = obs.ipv4 or device.ipv4
         device.ipv6 = obs.ipv6 or device.ipv6

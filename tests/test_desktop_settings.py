@@ -111,6 +111,8 @@ def test_legacy_device_column_defaults_migrate_to_compact_layout(tmp_path):
         "display_category",
         "latency_ms",
         "agent_paired",
+        "mac_address",
+        "manufacturer",
     ]
 
 
@@ -149,4 +151,6 @@ def test_all_device_columns_migrate_to_compact_layout(tmp_path):
         "display_category",
         "latency_ms",
         "agent_paired",
+        "mac_address",
+        "manufacturer",
     ]
