@@ -2,6 +2,8 @@
 
 Netmon_UI is a self-hosted LAN visibility platform for authorized networks. It combines a PyQt5 desktop client, a FastAPI backend, optional endpoint agents, browser domain-usage integrations, network discovery, metadata-only traffic analysis, and historical analytics.
 
+Project homepage: [danta23.github.io/Netmon_UI](https://danta23.github.io/Netmon_UI/)
+
 > Netmon_UI is for devices you own or are explicitly authorized to monitor. It does not collect passwords, private messages, screen content, cookies, URL paths, queries, or packet payloads.
 
 ## Core features
