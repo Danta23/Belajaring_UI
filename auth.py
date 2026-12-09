@@ -32,15 +32,13 @@ def github_error(exc):
         payload = {}
     error = payload.get("error", "")
     description = payload.get("error_description", "")
-    if error in {"incorrect_client_credentials", "bad_verification_code"}:
-        return "GitHub rejected the OAuth client ID. Check that .env contains the OAuth App's Client ID, not its client secret."
-    if error in {"device_flow_disabled", "unsupported_grant_type"}:
-        return "GitHub Device Flow is not enabled for this OAuth App. Open its settings, enable Device Flow, and try again."
+    if error in {"incorrect_client_credentials", "bad_verification_code", "device_flow_disabled", "unsupported_grant_type", "unauthorized_client"}:
+        return "GitHub rejected the device-code request. Check GITHUB_CLIENT_ID, then enable Device Flow for this GitHub App under Optional features (or enable it in OAuth App settings). This app does not use a client secret."
     if description:
         return f"GitHub sign-in failed: {description}"
     if error:
-        return f"GitHub sign-in failed ({error}). Check the OAuth App settings and try again."
-    return f"GitHub sign-in failed (HTTP {getattr(exc, 'code', 'error')}). Check your internet connection and OAuth App settings."
+        return f"GitHub sign-in failed ({error}). Check the Client ID and Device Flow setting in your GitHub App or OAuth App settings."
+    return f"GitHub sign-in failed (HTTP {getattr(exc, 'code', 'error')}). Check GITHUB_CLIENT_ID and enable Device Flow for this app."
 
 
 class GitHubDeviceLogin(QThread):

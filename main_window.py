@@ -68,7 +68,7 @@ class LoginWindow(QWidget):
         self.open_link.hide()
         self.open_link.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(self.verify_url)))
         body.addWidget(self.open_link)
-        self.oauth_settings = QPushButton("Open GitHub OAuth App settings")
+        self.oauth_settings = QPushButton("Open GitHub Developer settings")
         self.oauth_settings.hide()
         self.oauth_settings.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("https://github.com/settings/developers")))
         body.addWidget(self.oauth_settings)

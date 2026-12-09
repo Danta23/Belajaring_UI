@@ -71,7 +71,7 @@ If your shell says `python3` is missing, install Python 3 first and reopen Termi
 
 ## GitHub sign-in setup
 
-Create a GitHub OAuth App, enable **Device Flow** in its settings, and put its **Client ID** (not its client secret) in `.env`:
+Create a GitHub App or OAuth App and enable **Device Flow**. For a GitHub App, open **Optional features** in its Developer settings and enable Device Flow. For an OAuth App, enable Device Flow on the app's settings page. Put the app's **Client ID** in `.env`:
 
 ```dotenv
 GITHUB_CLIENT_ID=your_client_id
@@ -79,7 +79,7 @@ OLLAMA_URL=http://127.0.0.1:11434
 OLLAMA_MODEL=llama3.2
 ```
 
-No OAuth client secret is needed for Device Flow. If GitHub returns HTTP 400, check that the Client ID is correct and that Device Flow is enabled for that exact OAuth App. Start the desktop app with:
+Device Flow uses only the Client ID; this app never reads or sends a client secret. If GitHub returns HTTP 400, check that `.env` contains the Client ID (not a secret) and that Device Flow is enabled for the same app. Start the desktop app with:
 
 ```sh
 .venv/bin/python main.py
