@@ -24,6 +24,25 @@ def api_request(url, data=None, token=None):
         return json.loads(response.read().decode())
 
 
+def github_error(exc):
+    """Turn GitHub's JSON HTTP errors into a useful, safe sign-in message."""
+    try:
+        payload = json.loads(exc.read().decode("utf-8", errors="replace"))
+    except (AttributeError, json.JSONDecodeError):
+        payload = {}
+    error = payload.get("error", "")
+    description = payload.get("error_description", "")
+    if error in {"incorrect_client_credentials", "bad_verification_code"}:
+        return "GitHub rejected the OAuth client ID. Check that .env contains the OAuth App's Client ID, not its client secret."
+    if error in {"device_flow_disabled", "unsupported_grant_type"}:
+        return "GitHub Device Flow is not enabled for this OAuth App. Open its settings, enable Device Flow, and try again."
+    if description:
+        return f"GitHub sign-in failed: {description}"
+    if error:
+        return f"GitHub sign-in failed ({error}). Check the OAuth App settings and try again."
+    return f"GitHub sign-in failed (HTTP {getattr(exc, 'code', 'error')}). Check your internet connection and OAuth App settings."
+
+
 class GitHubDeviceLogin(QThread):
     code_ready = pyqtSignal(str, str, int)
     done = pyqtSignal(dict)
@@ -35,10 +54,13 @@ class GitHubDeviceLogin(QThread):
 
     def run(self):
         try:
-            device = api_request("https://github.com/login/device/code", {
-                "client_id": self.client_id,
-                "scope": "read:user",
-            })
+            try:
+                device = api_request("https://github.com/login/device/code", {
+                    "client_id": self.client_id,
+                    "scope": "read:user",
+                })
+            except urllib.error.HTTPError as exc:
+                raise RuntimeError(github_error(exc)) from None
             interval = int(device.get("interval", 5))
             self.code_ready.emit(device["user_code"], device["verification_uri"], int(device["expires_in"]))
             deadline = time.monotonic() + int(device["expires_in"])
@@ -51,7 +73,10 @@ class GitHubDeviceLogin(QThread):
                         "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
                     })
                 except urllib.error.HTTPError as exc:
-                    result = json.loads(exc.read().decode())
+                    try:
+                        result = json.loads(exc.read().decode())
+                    except (json.JSONDecodeError, UnicodeDecodeError):
+                        raise RuntimeError(github_error(exc)) from None
                 if result.get("access_token"):
                     token = result["access_token"]
                     user = api_request("https://api.github.com/user", token=token)

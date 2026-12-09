@@ -68,6 +68,10 @@ class LoginWindow(QWidget):
         self.open_link.hide()
         self.open_link.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(self.verify_url)))
         body.addWidget(self.open_link)
+        self.oauth_settings = QPushButton("Open GitHub OAuth App settings")
+        self.oauth_settings.hide()
+        self.oauth_settings.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("https://github.com/settings/developers")))
+        body.addWidget(self.oauth_settings)
         layout.addStretch(1)
         layout.addWidget(card)
         layout.addStretch(1)
@@ -108,6 +112,7 @@ class LoginWindow(QWidget):
 
     def show_error(self, message):
         self.status.setText(message)
+        self.oauth_settings.setVisible("OAuth" in message or "Device Flow" in message)
         self.login_button.setEnabled(True)
 
 
@@ -305,7 +310,11 @@ class ExamPage(QWidget):
             return
         system = platform.system()
         if system == "Windows":
-            self.shell.start(os.environ.get("COMSPEC", "powershell.exe"), ["-NoLogo"])
+            powershell = shutil.which("pwsh") or shutil.which("powershell")
+            if powershell:
+                self.shell.start(powershell, ["-NoLogo"])
+            else:
+                self.shell.start(os.environ.get("COMSPEC", "cmd.exe"), ["/Q"])
         elif system == "Darwin":
             self.shell.start(shutil.which("zsh") or "/bin/sh", ["-l"])
         else:

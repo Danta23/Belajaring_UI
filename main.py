@@ -9,7 +9,7 @@ from theme import QSS
 
 
 def load_local_environment():
-    env_file = Path.cwd() / ".env"
+    env_file = Path(__file__).resolve().parent / ".env"
     if not env_file.exists():
         return
     for raw in env_file.read_text(encoding="utf-8").splitlines():

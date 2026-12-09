@@ -12,19 +12,66 @@ Belajaring UI (*Belajar Jaringan*) is a host-native desktop learning lab for und
 - SSH and VNC shortcuts for private lab computers; credentials stay with the system client.
 - Exam mode that hides GUI helpers and tutor controls and provides an interactive terminal.
 
-## Set up
+## Supported desktop systems
 
-Python 3.10 or later is required. In this workspace:
+The app targets Windows 11, Arch Linux, Debian, and macOS 27. It uses Python 3.10 or later and PyQt5. Create the virtual environment in the project root so the project stays self-contained; the commands below use only the `.venv` directory.
+
+### Windows 11 (PowerShell)
+
+Install Python 3 and Git, then open PowerShell in the project folder:
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+Copy-Item .env.example .env
+.\.venv\Scripts\python.exe main.py
+```
+
+The practice terminal uses PowerShell when available and falls back to Command Prompt.
+
+### Arch Linux
+
+```sh
+sudo pacman -S --needed python python-pip git
+python -m venv .venv
+.venv/bin/python -m pip install --upgrade pip
+.venv/bin/python -m pip install -r requirements.txt
+cp .env.example .env
+.venv/bin/python main.py
+```
+
+### Debian
+
+Install the system Python and virtual environment support first:
+
+```sh
+sudo apt update
+sudo apt install python3 python3-venv python3-pip git
+python3 -m venv .venv
+.venv/bin/python -m pip install --upgrade pip
+.venv/bin/python -m pip install -r requirements.txt
+cp .env.example .env
+.venv/bin/python main.py
+```
+
+### macOS 27
+
+Use Python 3.10 or later (the python.org installer or Homebrew Python both work), then run these commands from the project folder:
 
 ```sh
 python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+.venv/bin/python -m pip install --upgrade pip
+.venv/bin/python -m pip install -r requirements.txt
 cp .env.example .env
+.venv/bin/python main.py
 ```
 
-Create a GitHub OAuth App, enable **Device Flow** in the app settings, and put its client ID in `.env`:
+If your shell says `python3` is missing, install Python 3 first and reopen Terminal.
+
+## GitHub sign-in setup
+
+Create a GitHub OAuth App, enable **Device Flow** in its settings, and put its **Client ID** (not its client secret) in `.env`:
 
 ```dotenv
 GITHUB_CLIENT_ID=your_client_id
@@ -32,11 +79,13 @@ OLLAMA_URL=http://127.0.0.1:11434
 OLLAMA_MODEL=llama3.2
 ```
 
-No OAuth client secret is needed for Device Flow. Start the desktop app with:
+No OAuth client secret is needed for Device Flow. If GitHub returns HTTP 400, check that the Client ID is correct and that Device Flow is enabled for that exact OAuth App. Start the desktop app with:
 
 ```sh
-python main.py
+.venv/bin/python main.py
 ```
+
+On Windows, use `\.venv\Scripts\python.exe main.py` instead.
 
 The OAuth verification page opens and the app displays a one-time code. Approving it signs you in. The token stays in the OS keychain; `.env` is local configuration and should not be committed.
 
@@ -58,4 +107,4 @@ Ollama is optional. Start it locally and download a model compatible with your c
 
 Use discovery, capture, SSH, and VNC only on devices and networks you own or have permission to access. The UI asks for a permission confirmation before scanning/capturing, restricts IP targets to RFC1918 private ranges, IPv6 ULA, or loopback, and caps Nmap scans at 4,096 addresses. Exam mode uses your normal user shell; it is not a security sandbox.
 
-The project is flat by design: Python modules and configuration files live at the workspace root. There is no Docker setup or runtime service.
+The project is flat by design: Python modules and configuration files live at the workspace root. There is no Docker setup or runtime service. Optional tools such as Nmap, TShark, gping, SSH, and a VNC viewer need to be installed separately; availability and capture permissions depend on the operating system.
