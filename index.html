@@ -25,7 +25,7 @@
   <header class="wrap topbar">
     <a class="brand" href="#top" aria-label="Belajaring UI home"><span class="brandmark">B</span><span>Belajaring <span style="color:var(--muted);font-weight:500">UI</span></span></a>
     <nav class="nav" id="nav" aria-label="Main navigation"><a href="#learn">What you’ll learn</a><a href="#how">How it works</a><a href="#safe">Safety</a></nav>
-    <div class="nav-actions"><button class="button icon-button" id="theme" aria-label="Switch color theme" title="Switch color theme">◐</button><a class="button" href="README.md">Setup guide ↗</a><a class="button primary" href="https://github.com/Danta23/Belajaring_UI">View on GitHub <span aria-hidden="true">↗</span></a><button class="button icon-button menu-toggle" id="menu" aria-label="Open navigation" aria-expanded="false">☰</button></div>
+    <div class="nav-actions"><button class="button icon-button" id="theme" aria-label="Switch color theme" title="Switch color theme">◐</button><a class="button" href="https://github.com/Danta23/Belajaring_UI/blob/main/README.md">Setup guide ↗</a><a class="button primary" href="https://github.com/Danta23/Belajaring_UI">View on GitHub <span aria-hidden="true">↗</span></a><button class="button icon-button menu-toggle" id="menu" aria-label="Open navigation" aria-expanded="false">☰</button></div>
   </header>
   <main id="top">
     <section class="wrap hero">
@@ -58,7 +58,7 @@
     </section>
     <section class="wrap section" id="how">
       <div class="path">
-        <div class="section-head"><span class="eyebrow">A simple start</span><h2>Your computer.<br>Your tools.<br><span class="gradient">Your pace.</span></h2><p>Belajaring UI is a native desktop app. Set it up once, then learn right on your machine.</p><div style="margin-top:22px"><a class="button" href="README.md">Read the complete setup guide ↗</a></div></div>
+        <div class="section-head"><span class="eyebrow">A simple start</span><h2>Your computer.<br>Your tools.<br><span class="gradient">Your pace.</span></h2><p>Belajaring UI is a native desktop app. Set it up once, then learn right on your machine.</p><div style="margin-top:22px"><a class="button" href="https://github.com/Danta23/Belajaring_UI/blob/main/README.md">Read the complete setup guide ↗</a></div></div>
         <div class="steps">
           <article class="step"><span class="number">1</span><div><h3>Install the app</h3><p>Set up Python and the two app dependencies in a virtual environment.</p></div></article>
           <article class="step"><span class="number">2</span><div><h3>Sign in securely</h3><p>Use GitHub’s one-time device code. Your session token is stored in your OS keychain.</p></div></article>
@@ -71,12 +71,12 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 cp .env.example .env
 <span class="comment"># Add your GitHub OAuth client ID to .env</span>
-python main.py</div><div class="note">For Windows setup steps, optional tools, and OAuth configuration, see the <a href="README.md" style="color:var(--blue)">README</a>.</div></div>
+python main.py</div><div class="note">For Windows setup steps, optional tools, and OAuth configuration, see the <a href="https://github.com/Danta23/Belajaring_UI/blob/main/README.md" style="color:var(--blue)">README</a>.</div></div>
     </section>
     <section class="wrap section" id="safe"><div class="safe"><div class="safe-icon">◇</div><div><h3>Made for authorized learning labs</h3><p>Discovery tools accept private or loopback ranges and ask you to confirm permission; Nmap scans are capped to a small lab scope. Only experiment on devices and networks you own or have permission to use. Exam mode uses your normal shell and is not a security sandbox.</p></div></div></section>
     <section class="wrap section"><div class="cta"><div><h2>Curiosity is a great place to start.</h2><p>Get the app, follow the setup guide, and make your first experiment count.</p></div><a class="button primary" href="https://github.com/Danta23/Belajaring_UI">Visit Belajaring UI on GitHub ↗</a></div></section>
   </main>
-  <footer class="wrap footer"><a class="brand" href="#top"><span class="brandmark">B</span><span>Belajaring UI</span></a><span>Learn networks by doing · Built for local labs</span><div class="footer-links"><a href="README.md">Setup</a><a href="https://github.com/Danta23/Belajaring_UI">GitHub</a><a href="#safe">Safe lab use</a></div></footer>
+  <footer class="wrap footer"><a class="brand" href="#top"><span class="brandmark">B</span><span>Belajaring UI</span></a><span>Learn networks by doing · Built for local labs</span><div class="footer-links"><a href="https://github.com/Danta23/Belajaring_UI/blob/main/README.md">Setup</a><a href="https://github.com/Danta23/Belajaring_UI">GitHub</a><a href="#safe">Safe lab use</a></div></footer>
   <script>
     const root=document.documentElement,themeButton=document.getElementById('theme');
     themeButton.addEventListener('click',()=>{const light=root.dataset.theme!=='light';root.dataset.theme=light?'light':'dark';themeButton.textContent=light?'☼':'◐';document.querySelector('meta[name="theme-color"]').content=light?'#edf3fb':'#0b1020';});
