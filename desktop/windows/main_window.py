@@ -160,6 +160,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self._refresh_timer.setInterval(15000)
         self._refresh_timer.timeout.connect(self._refresh_active_view)
         self._refresh_timer.start()
+        self._event_refresh_timer = QtCore.QTimer(self)
+        self._event_refresh_timer.setSingleShot(True)
+        self._event_refresh_timer.setInterval(250)
+        self._event_refresh_timer.timeout.connect(self._refresh_active_view)
 
         self.navigate_to("overview")
 
@@ -185,7 +189,14 @@ class MainWindow(QtWidgets.QMainWindow):
             target.refresh()
 
     def _refresh_active_view(self) -> None:
-        if self.api.token and self._current_key in ("overview", "server", "traffic", "devices"):
+        if self.api.token and self._current_key in (
+            "overview",
+            "server",
+            "traffic",
+            "devices",
+            "app_analytics",
+            "web_analytics",
+        ):
             self.views[self._current_key].refresh()
 
     def toggle_dark_light(self) -> None:
@@ -230,7 +241,14 @@ class MainWindow(QtWidgets.QMainWindow):
     def _on_ws_event(self, payload: dict) -> None:
         ev_type = payload.get("type", "")
         if _should_refresh_view(ev_type, self._current_key):
-            self.views[self._current_key].refresh()
+            data = payload.get("data", {})
+            if ev_type == "agent_telemetry" and isinstance(data, dict):
+                current_view = self.views[self._current_key]
+                if isinstance(current_view, ApplicationAnalyticsView):
+                    current_view.apply_live_activity(data)
+                elif isinstance(current_view, WebsiteAnalyticsView):
+                    current_view.apply_live_activity(data)
+            self._event_refresh_timer.start()
 
     def _reauthenticate(self) -> None:
         try:

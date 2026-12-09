@@ -12,6 +12,7 @@ class ActiveSession:
     app_name: str
     executable_id: str
     start_time: datetime
+    segment_start_time: datetime
     last_seen: datetime
 
 
@@ -69,6 +70,7 @@ class ForegroundSessionTracker:
                 app_name=app_name,
                 executable_id=exe_id,
                 start_time=ts,
+                segment_start_time=ts,
                 last_seen=ts,
             )
             return
@@ -82,19 +84,23 @@ class ForegroundSessionTracker:
             app_name=app_name,
             executable_id=exe_id,
             start_time=ts,
+            segment_start_time=ts,
             last_seen=ts,
         )
 
     def _close_current(self, end_ts: datetime) -> None:
         if self._current is None:
             return
-        dur = max(0.0, (end_ts - self._current.start_time).total_seconds())
+        dur = max(
+            0.0,
+            (end_ts - self._current.segment_start_time).total_seconds(),
+        )
         if dur >= 1.0:
             self._completed.append(
                 {
                     "app_name": self._current.app_name,
                     "executable_id": self._current.executable_id,
-                    "start_time": self._current.start_time.isoformat(),
+                    "start_time": self._current.segment_start_time.isoformat(),
                     "end_time": end_ts.isoformat(),
                     "duration_seconds": round(dur, 2),
                     "is_foreground": True,
@@ -106,15 +112,39 @@ class ForegroundSessionTracker:
         """Close/split active session up to now and return completed slices."""
         ts = now or datetime.now(timezone.utc)
         if self._current is not None:
-            cur_app = self._current.app_name
-            cur_exe = self._current.executable_id
-            self._close_current(ts)
-            self._current = ActiveSession(
-                app_name=cur_app,
-                executable_id=cur_exe,
-                start_time=ts,
-                last_seen=ts,
+            current = self._current
+            duration = max(
+                0.0,
+                (ts - current.segment_start_time).total_seconds(),
             )
+            if duration >= 1.0:
+                self._completed.append(
+                    {
+                        "app_name": current.app_name,
+                        "executable_id": current.executable_id,
+                        "start_time": current.segment_start_time.isoformat(),
+                        "end_time": ts.isoformat(),
+                        "duration_seconds": round(duration, 2),
+                        "is_foreground": True,
+                    }
+                )
+            current.segment_start_time = ts
+            current.last_seen = ts
         out = list(self._completed)
         self._completed.clear()
         return out
+
+    def current_snapshot(
+        self, now: Optional[datetime] = None
+    ) -> Optional[Dict[str, Any]]:
+        """Return the consent-gated foreground app without closing its history segment."""
+        if self._current is None:
+            return None
+        ts = now or datetime.now(timezone.utc)
+        duration = max(0.0, (ts - self._current.start_time).total_seconds())
+        return {
+            "app_name": self._current.app_name,
+            "start_time": self._current.start_time.isoformat(),
+            "duration_seconds": round(duration, 1),
+            "is_foreground": True,
+        }

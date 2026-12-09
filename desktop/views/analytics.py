@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from datetime import datetime
+import time
 from typing import Any, Dict, List, Optional
 
-from PyQt5 import QtWidgets
+from PyQt5 import QtCore, QtWidgets
 
 from desktop.client import NetmonApiClient, run_async
 from desktop.components import (
@@ -25,6 +26,16 @@ def _fmt_dur(seconds: float) -> str:
     mins = int(round((seconds or 0.0) / 60.0))
     hrs, rem = divmod(mins, 60)
     return f"{hrs}h {rem}m" if hrs else f"{rem}m"
+
+
+def _fmt_active_dur(seconds: float) -> str:
+    seconds = max(0, int(seconds))
+    mins, secs = divmod(seconds, 60)
+    return f"{mins}m {secs}s" if mins else f"{secs}s"
+
+
+def _short_timestamp(value: Any) -> str:
+    return str(value or "").replace("T", " ")[:19]
 
 
 class ApplicationAnalyticsView(BaseView):
@@ -70,6 +81,39 @@ class ApplicationAnalyticsView(BaseView):
         f_row.addWidget(btn_go)
         filt.body_layout().addLayout(f_row)
         self.page_layout.addWidget(filt)
+
+        live_card = GlassCard(
+            "Live Foreground Applications (Consent-Enabled Endpoint Agents)"
+        )
+        self.lbl_live_status = QtWidgets.QLabel(
+            "Waiting for an authorized agent sync. App monitoring must be enabled for the paired device."
+        )
+        self.lbl_live_status.setObjectName("MutedText")
+        live_card.body_layout().addWidget(self.lbl_live_status)
+        self.tbl_live = SortableTable(
+            [
+                ("device_name", "Device"),
+                ("app_name", "Foreground App"),
+                ("start_time", "Started"),
+                ("duration_seconds", "Active For"),
+                ("last_sync", "Last Agent Sync"),
+            ]
+        )
+        self.tbl_live.setMinimumHeight(130)
+        live_card.body_layout().addWidget(self.tbl_live)
+        self.page_layout.addWidget(live_card)
+        self._live_by_device: Dict[int, Dict[str, Any]] = {}
+        self._analytics_request_in_flight = False
+        self._analytics_refresh_pending = False
+        self._devices_loaded = False
+        self._refresh_timer = QtCore.QTimer(self)
+        self._refresh_timer.setSingleShot(True)
+        self._refresh_timer.setInterval(250)
+        self._refresh_timer.timeout.connect(self._run_refresh)
+        self._live_refresh_timer = QtCore.QTimer(self)
+        self._live_refresh_timer.setInterval(1000)
+        self._live_refresh_timer.timeout.connect(self._refresh_live_activity)
+        self._live_refresh_timer.start()
 
         kpis = QtWidgets.QHBoxLayout()
         self.kpi_total = StatCard("Total Foreground Usage", "0m")
@@ -125,15 +169,34 @@ class ApplicationAnalyticsView(BaseView):
         self.chart_line.set_palette(palette)
 
     def refresh(self) -> None:
-        run_async(lambda: self.api.list_devices(page_size=200), on_success=self._populate_devices)
+        self._refresh_timer.start()
+
+    def _run_refresh(self) -> None:
+        if self._analytics_request_in_flight:
+            self._analytics_refresh_pending = True
+            return
+        self._analytics_request_in_flight = True
+        if not self._devices_loaded:
+            run_async(
+                lambda: self.api.list_devices(page_size=200),
+                on_success=self._populate_devices,
+                on_error=lambda err: self.status_message.emit(
+                    f"Device list refresh failed: {err}"
+                ),
+            )
         params = {
             "device_id": self.cmb_device.currentData(),
             "period": self.cmb_period.currentText(),
             "app": self.ed_app.text().strip() or None,
         }
-        run_async(lambda: self.api.get_application_analytics(**params), on_success=self._apply_data)
+        run_async(
+            lambda: self.api.get_application_analytics(**params),
+            on_success=self._apply_data,
+            on_error=self._on_analytics_error,
+        )
 
     def _populate_devices(self, res: Dict[str, Any]) -> None:
+        self._devices_loaded = True
         cur = self.cmb_device.currentData()
         self.cmb_device.blockSignals(True)
         self.cmb_device.clear()
@@ -144,6 +207,78 @@ class ApplicationAnalyticsView(BaseView):
         if idx >= 0:
             self.cmb_device.setCurrentIndex(idx)
         self.cmb_device.blockSignals(False)
+
+    def apply_live_activity(self, data: Dict[str, Any]) -> None:
+        device_id = data.get("device_id")
+        if not isinstance(device_id, int):
+            return
+        active = data.get("active_application")
+        if isinstance(active, dict) and active.get("app_name"):
+            self._live_by_device[device_id] = {
+                "device_name": data.get("device_name") or f"Device #{device_id}",
+                "app_name": active["app_name"],
+                "start_time": _short_timestamp(active.get("start_time")),
+                "duration_seconds": float(active.get("duration_seconds") or 0),
+                "last_sync": _short_timestamp(data.get("synced_at")),
+                "_received_at": time.monotonic(),
+            }
+        else:
+            self._live_by_device.pop(device_id, None)
+        self._render_live_activity()
+
+    def _expire_live_activity(self) -> None:
+        now = time.monotonic()
+        expired = [
+            device_id
+            for device_id, row in self._live_by_device.items()
+            if now - row["_received_at"] > 90
+        ]
+        for device_id in expired:
+            self._live_by_device.pop(device_id, None)
+        if expired:
+            self._render_live_activity()
+
+    def _refresh_live_activity(self) -> None:
+        self._expire_live_activity()
+        if self._live_by_device:
+            self._render_live_activity()
+
+    def _render_live_activity(self) -> None:
+        now = time.monotonic()
+        rows = []
+        for row in self._live_by_device.values():
+            visible = {key: value for key, value in row.items() if not key.startswith("_")}
+            visible["duration_seconds"] = max(
+                0.0,
+                float(row["duration_seconds"])
+                + now
+                - row["_received_at"],
+            )
+            rows.append(visible)
+        rows.sort(key=lambda row: row["device_name"].lower())
+        self.tbl_live.set_rows(
+            rows,
+            formatters={
+                "duration_seconds": lambda value, _row: _fmt_active_dur(
+                    float(value or 0)
+                )
+            },
+        )
+        self.lbl_live_status.setText(
+            f"Live agent updates · {len(rows)} active device(s)"
+            if rows
+            else "No current foreground app. Confirm the agent is online and app monitoring consent is enabled."
+        )
+
+    def _on_analytics_error(self, error: str) -> None:
+        self.status_message.emit(f"Application analytics refresh failed: {error}")
+        self._finish_analytics_refresh()
+
+    def _finish_analytics_refresh(self) -> None:
+        self._analytics_request_in_flight = False
+        if self._analytics_refresh_pending:
+            self._analytics_refresh_pending = False
+            self._refresh_timer.start()
 
     def _apply_data(self, data: Dict[str, Any]) -> None:
         rankings = data.get("rankings", [])
@@ -170,6 +305,7 @@ class ApplicationAnalyticsView(BaseView):
             data.get("sessions", []),
             formatters={"duration_seconds": fmt_dur, "start_time": lambda v, _r: str(v)[:19].replace("T", " ")},
         )
+        self._finish_analytics_refresh()
 
     def _export(self, fmt: str) -> None:
         path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Export Application Stats", f"netmon_apps.{fmt}", f"*.{fmt}")
@@ -206,6 +342,39 @@ class WebsiteAnalyticsView(BaseView):
         self.lbl_privacy.setObjectName("MutedText")
         self.lbl_privacy.setWordWrap(True)
         self.page_layout.addWidget(self.lbl_privacy)
+
+        live_card = GlassCard(
+            "Live Website Activity (Domain-Only, Consent-Enabled Browser Extension)"
+        )
+        self.lbl_live_status = QtWidgets.QLabel(
+            "Waiting for an authorized browser activity update. Only the active domain is shown."
+        )
+        self.lbl_live_status.setObjectName("MutedText")
+        live_card.body_layout().addWidget(self.lbl_live_status)
+        self.tbl_live = SortableTable(
+            [
+                ("device_name", "Device"),
+                ("domain", "Active Domain"),
+                ("browser", "Browser"),
+                ("start_time", "Started"),
+                ("duration_seconds", "Active For"),
+                ("last_sync", "Last Agent Sync"),
+            ]
+        )
+        self.tbl_live.setMinimumHeight(130)
+        live_card.body_layout().addWidget(self.tbl_live)
+        self.page_layout.addWidget(live_card)
+        self._live_by_device: Dict[int, Dict[str, Any]] = {}
+        self._analytics_request_in_flight = False
+        self._analytics_refresh_pending = False
+        self._refresh_timer = QtCore.QTimer(self)
+        self._refresh_timer.setSingleShot(True)
+        self._refresh_timer.setInterval(250)
+        self._refresh_timer.timeout.connect(self._run_refresh)
+        self._live_refresh_timer = QtCore.QTimer(self)
+        self._live_refresh_timer.setInterval(1000)
+        self._live_refresh_timer.timeout.connect(self._refresh_live_activity)
+        self._live_refresh_timer.start()
 
         filt = GlassCard()
         f_row = QtWidgets.QHBoxLayout()
@@ -286,13 +455,101 @@ class WebsiteAnalyticsView(BaseView):
         self.chart_dns.set_palette(palette)
 
     def refresh(self) -> None:
+        self._refresh_timer.start()
+
+    def _run_refresh(self) -> None:
+        if self._analytics_request_in_flight:
+            self._analytics_refresh_pending = True
+            return
+        self._analytics_request_in_flight = True
         params = {
             "period": self.cmb_period.currentText(),
             "domain": self.ed_domain.text().strip() or None,
             "browser": self.ed_browser.text().strip() or None,
             "category": self.ed_category.text().strip() or None,
         }
-        run_async(lambda: self.api.get_website_analytics(**params), on_success=self._apply_data)
+        run_async(
+            lambda: self.api.get_website_analytics(**params),
+            on_success=self._apply_data,
+            on_error=self._on_analytics_error,
+        )
+
+    def apply_live_activity(self, data: Dict[str, Any]) -> None:
+        device_id = data.get("device_id")
+        if not isinstance(device_id, int):
+            return
+        active_websites = data.get("active_websites")
+        if not isinstance(active_websites, list):
+            return
+        self._live_by_device.pop(device_id, None)
+        if active_websites:
+            active = active_websites[0]
+            if not isinstance(active, dict) or not active.get("domain"):
+                return
+            self._live_by_device[device_id] = {
+                "device_name": data.get("device_name") or f"Device #{device_id}",
+                "domain": active["domain"],
+                "browser": active.get("browser") or "unknown",
+                "start_time": _short_timestamp(active.get("start_time")),
+                "duration_seconds": float(active.get("duration_seconds") or 0),
+                "last_sync": _short_timestamp(data.get("synced_at")),
+                "_received_at": time.monotonic(),
+            }
+        self._render_live_activity()
+
+    def _expire_live_activity(self) -> None:
+        now = time.monotonic()
+        expired = [
+            device_id
+            for device_id, row in self._live_by_device.items()
+            if now - row["_received_at"] > 90
+        ]
+        for device_id in expired:
+            self._live_by_device.pop(device_id, None)
+        if expired:
+            self._render_live_activity()
+
+    def _refresh_live_activity(self) -> None:
+        self._expire_live_activity()
+        if self._live_by_device:
+            self._render_live_activity()
+
+    def _render_live_activity(self) -> None:
+        now = time.monotonic()
+        rows = []
+        for row in self._live_by_device.values():
+            visible = {key: value for key, value in row.items() if not key.startswith("_")}
+            visible["duration_seconds"] = max(
+                0.0,
+                float(row["duration_seconds"])
+                + now
+                - row["_received_at"],
+            )
+            rows.append(visible)
+        rows.sort(key=lambda row: row["device_name"].lower())
+        self.tbl_live.set_rows(
+            rows,
+            formatters={
+                "duration_seconds": lambda value, _row: _fmt_active_dur(
+                    float(value or 0)
+                )
+            },
+        )
+        self.lbl_live_status.setText(
+            f"Live browser updates · {len(rows)} active device(s)"
+            if rows
+            else "No current browser activity. Confirm the extension, agent, and web-tracking consent are enabled."
+        )
+
+    def _on_analytics_error(self, error: str) -> None:
+        self.status_message.emit(f"Website analytics refresh failed: {error}")
+        self._finish_analytics_refresh()
+
+    def _finish_analytics_refresh(self) -> None:
+        self._analytics_request_in_flight = False
+        if self._analytics_refresh_pending:
+            self._analytics_refresh_pending = False
+            self._refresh_timer.start()
 
     def _apply_data(self, data: Dict[str, Any]) -> None:
         if data.get("privacy_notice"):
@@ -335,6 +592,7 @@ class WebsiteAnalyticsView(BaseView):
             ]
         )
         self.tbl_dns.set_rows(dns_estimates)
+        self._finish_analytics_refresh()
 
     def _export(self, fmt: str) -> None:
         path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Export Website Stats", f"netmon_websites.{fmt}", f"*.{fmt}")

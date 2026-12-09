@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import threading
+import time
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
 
@@ -28,6 +30,7 @@ class BrowserVisitBuffer:
     def __init__(self, excluded_domains: Optional[List[str]] = None) -> None:
         self._lock = threading.Lock()
         self._items: List[Dict[str, Any]] = []
+        self._active: Optional[Dict[str, Any]] = None
         self.excluded_domains = {d.lower() for d in (excluded_domains or [])}
         self.enabled: bool = False
 
@@ -51,16 +54,52 @@ class BrowserVisitBuffer:
             )
         return True
 
+    def set_active(self, payload: Dict[str, Any]) -> bool:
+        if not self.enabled or not payload.get("active"):
+            with self._lock:
+                self._active = None
+            return True
+        domain = extract_clean_domain(str(payload.get("domain", "")))
+        if not domain or domain in self.excluded_domains:
+            return False
+        start_time = str(payload.get("start_time", ""))
+        try:
+            started_at_epoch = datetime.fromisoformat(
+                start_time.replace("Z", "+00:00")
+            ).timestamp()
+        except ValueError:
+            return False
+        with self._lock:
+            self._active = {
+                "domain": domain,
+                "browser": str(payload.get("browser", "unknown"))[:64],
+                "start_time": start_time,
+                "started_at_epoch": started_at_epoch,
+                "observed_at": time.monotonic(),
+            }
+        return True
+
+    def active_snapshot(self) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            active = dict(self._active) if self._active else None
+        if active is None:
+            return None
+        if time.monotonic() - active["observed_at"] > 90:
+            return None
+        return {
+            "domain": active["domain"],
+            "browser": active["browser"],
+            "start_time": active["start_time"],
+            "duration_seconds": round(
+                max(0.0, time.time() - active["started_at_epoch"]), 1
+            ),
+        }
+
     def drain(self) -> List[Dict[str, Any]]:
         with self._lock:
             out = list(self._items)
             self._items.clear()
             return out
-
-
-from typing import Optional  # noqa: E402
-
-
 def start_browser_receiver(
     buffer: BrowserVisitBuffer,
     port: int = 8746,
@@ -94,17 +133,23 @@ def start_browser_receiver(
                 self._send_json(404, {"error": "not found"})
 
         def do_POST(self) -> None:
-            if self.path != "/v1/browser-visit":
+            if self.path not in {"/v1/browser-visit", "/v1/browser-active"}:
                 self._send_json(404, {"error": "not found"})
                 return
             length = int(self.headers.get("Content-Length", "0"))
             raw = self.rfile.read(min(length, 65536))
             try:
                 payload = json.loads(raw.decode("utf-8"))
-                accepted = buffer.push(payload)
+                if not isinstance(payload, dict):
+                    raise ValueError("JSON body must be an object.")
+                accepted = (
+                    buffer.set_active(payload)
+                    if self.path == "/v1/browser-active"
+                    else buffer.push(payload)
+                )
                 self._send_json(200, {"accepted": accepted})
-            except Exception as exc:
-                self._send_json(400, {"error": str(exc)})
+            except (UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError):
+                self._send_json(400, {"error": "invalid browser activity payload"})
 
     try:
         server = HTTPServer(("127.0.0.1", port), _Handler)

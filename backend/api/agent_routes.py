@@ -63,8 +63,31 @@ def post_agent_telemetry(
         "agent_telemetry",
         {
             "device_id": device.id,
+            "device_name": device.custom_name or device.name,
             "agent_id": agent_id,
             "synced_at": res["synced_at"],
+            "active_application": (
+                payload.active_application.model_dump(mode="json")
+                if (
+                    device.monitoring_app_enabled
+                    and not payload.agent_paused
+                    and not device.agent_paused
+                    and payload.active_application
+                )
+                else None
+            ),
+            "active_websites": (
+                [
+                    website.model_dump(mode="json")
+                    for website in payload.active_websites
+                ]
+                if (
+                    device.monitoring_web_enabled
+                    and not payload.agent_paused
+                    and not device.agent_paused
+                )
+                else []
+            ),
             "_owner_user_id": device.owner_user_id,
         },
     )

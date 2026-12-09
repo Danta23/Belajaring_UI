@@ -419,6 +419,24 @@ class NetmonAgentRunner:
                 if (not self.state.paused and self.state.consent_web_tracking)
                 else []
             )
+            active_application = (
+                self.tracker.current_snapshot()
+                if (
+                    not self.state.paused
+                    and not self.state.server_paused
+                    and self.state.consent_app_tracking
+                )
+                else None
+            )
+            active_website = (
+                self.browser_buffer.active_snapshot()
+                if (
+                    not self.state.paused
+                    and not self.state.server_paused
+                    and self.state.consent_web_tracking
+                )
+                else None
+            )
 
             now_m = time.monotonic()
             elapsed = max(0.25, now_m - self._last_net_ts)
@@ -465,6 +483,8 @@ class NetmonAgentRunner:
                 else None,
                 "app_sessions": app_sessions,
                 "website_visits": web_visits,
+                "active_application": active_application,
+                "active_websites": [active_website] if active_website else [],
             }
             request_path = f"/api/agents/{self.state.agent_id}/telemetry"
             request_body = json.dumps(

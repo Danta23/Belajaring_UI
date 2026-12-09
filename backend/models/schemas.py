@@ -341,6 +341,19 @@ class WebsiteVisitIn(BaseModel):
     visit_count: int = Field(default=1, ge=1)
 
 
+class ActiveApplicationIn(BaseModel):
+    app_name: str = Field(..., min_length=1, max_length=255)
+    start_time: datetime
+    duration_seconds: float = Field(..., ge=0.0)
+
+
+class ActiveWebsiteIn(BaseModel):
+    domain: str = Field(..., min_length=1, max_length=255)
+    browser: str = Field(default="unknown", max_length=64)
+    start_time: datetime
+    duration_seconds: float = Field(..., ge=0.0)
+
+
 class AgentTelemetryPayload(BaseModel):
     hostname: Optional[str] = None
     ipv4: Optional[str] = None
@@ -359,6 +372,8 @@ class AgentTelemetryPayload(BaseModel):
     hardware: Optional[AgentHardwarePayload] = None
     app_sessions: List[AppSessionIn] = Field(default_factory=list)
     website_visits: List[WebsiteVisitIn] = Field(default_factory=list)
+    active_application: Optional[ActiveApplicationIn] = None
+    active_websites: List[ActiveWebsiteIn] = Field(default_factory=list)
 
 
 class DiscoveryTriggerRequest(BaseModel):

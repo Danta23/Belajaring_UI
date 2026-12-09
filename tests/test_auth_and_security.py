@@ -514,13 +514,21 @@ def test_websocket_events_are_private_to_device_owner():
     asyncio.run(
         hub.broadcast(
             "agent_telemetry",
-            {"device_id": 25, "_owner_user_id": 2, "synced_at": "now"},
+            {
+                "device_id": 25,
+                "_owner_user_id": 2,
+                "synced_at": "now",
+                "active_application": {"app_name": "Editor"},
+                "active_websites": [{"domain": "example.test"}],
+            },
         )
     )
     assert len(admin.messages) == 1
     assert len(owner.messages) == 1
     assert other.messages == []
     assert "_owner_user_id" not in owner.messages[0]["data"]
+    assert owner.messages[0]["data"]["active_application"]["app_name"] == "Editor"
+    assert owner.messages[0]["data"]["active_websites"][0]["domain"] == "example.test"
 
     asyncio.run(hub.broadcast("discovery_completed", {"discovered_total": 3}))
     assert len(admin.messages) == 2

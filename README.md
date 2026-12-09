@@ -145,6 +145,8 @@ python -m agents.linux.agent --help
 
 Windows and macOS entrypoints are available as `netmon-agent-windows` and `netmon-agent-macos` package scripts. Platform-specific foreground application support depends on operating-system permissions and, on Linux, the active desktop session/compositor.
 
+The desktop Application and Website Analytics views show live foreground apps and active browser domains from paired, consent-enabled agents. Updates follow agent syncs (normally every five seconds) and are coalesced in the UI; activity history remains available below. Browser records contain the domain only. Packet-derived DNS rows are estimates and are not labeled as foreground applications or confirmed browser visits.
+
 ## Browser integrations
 
 Chromium and Firefox extension sources are in `browser_extensions/`. Install them in developer/unpacked mode for testing, review their permissions, and configure the local agent endpoint before enabling domain reporting.

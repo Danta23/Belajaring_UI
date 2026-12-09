@@ -15,6 +15,8 @@ The system does not implement:
 - covert process hiding
 - unauthorized access to devices
 
+Live foreground-app and active-domain snapshots are sent only with the corresponding device monitoring consent and are delivered through owner-scoped authenticated WebSocket events. They are not stored as separate activity records; history continues to use the existing consented session records. Browser snapshots contain only the active domain, browser name, start time, and duration. The GUI refreshes on agent updates instead of attempting a zero-interval polling loop.
+
 ## Authentication
 
 The backend uses scrypt password hashes, signed short-lived session tokens, hashed API tokens, role checks, one-time email verification tokens, device ownership, hashed single-use pairing codes, signed device-specific Ed25519 requests, replay nonces, and append-only audit events. Set a persistent high-entropy `NETMON_SECRET_KEY`; rotating it invalidates existing sessions and the derived server-signing key.
