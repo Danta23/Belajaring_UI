@@ -1,4 +1,0 @@
-#!/bin/sh
-set -e
-rm -rf /usr/lib/netmon-ui/**/__pycache__ /usr/lib/netmon-ui/__pycache__ 2>/dev/null || true
-exit 0
