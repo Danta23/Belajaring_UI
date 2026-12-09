@@ -6,9 +6,7 @@ RUN_DIR="$ROOT_DIR/.run"
 LOG_DIR="$RUN_DIR/logs"
 PID_DIR="$RUN_DIR/pids"
 PYTHON_BIN="${PYTHON_BIN:-$ROOT_DIR/.venv/bin/python}"
-HEALTH_HOST="${NETMON_HOST:-127.0.0.1}"
-[[ "$HEALTH_HOST" == "0.0.0.0" || "$HEALTH_HOST" == "::" ]] && HEALTH_HOST="127.0.0.1"
-HEALTH_URL="${NETMON_HEALTH_URL:-http://$HEALTH_HOST:${NETMON_PORT:-8745}/api/health}"
+HEALTH_URL="${NETMON_HEALTH_URL:-http://127.0.0.1:${NETMON_PORT:-8745}/api/health}"
 
 if [[ ! -x "$PYTHON_BIN" ]]; then
     PYTHON_BIN="$(command -v python3 || true)"

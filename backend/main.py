@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import ipaddress
 import inspect
 import logging
@@ -99,6 +100,26 @@ def _create_listener_sockets(host: str, port: int) -> list[socket.socket]:
     return listeners
 
 
+def _create_listener_sockets_with_fallback(host: str, port: int) -> list[socket.socket]:
+    """Keep the local desktop usable when a configured LAN IP is temporarily absent."""
+    try:
+        return _create_listener_sockets(host, port)
+    except OSError as exc:
+        if exc.errno != errno.EADDRNOTAVAIL or host in {
+            "127.0.0.1",
+            "localhost",
+        }:
+            raise
+        logger.warning(
+            "Cannot bind configured NETMON_HOST %s:%s (%s); starting on loopback only. "
+            "Restore the LAN address and restart to allow other devices to connect.",
+            host,
+            port,
+            exc,
+        )
+        return _create_listener_sockets("127.0.0.1", port)
+
+
 def create_app(settings: Optional[BackendSettings] = None) -> FastAPI:
     """Create and configure the Netmon_UI FastAPI application."""
     cfg = settings or load_settings()
@@ -133,7 +154,7 @@ def create_app(settings: Optional[BackendSettings] = None) -> FastAPI:
         if cfg.enable_background_workers:
             scheduler.start()
         mqtt_bridge.start()
-        logger.info("Netmon_UI backend started on %s:%s", cfg.host, cfg.port)
+        logger.info("Netmon_UI backend application started")
         try:
             yield
         finally:
@@ -227,7 +248,9 @@ def main() -> None:
         log_level="info",
         **ssl_kwargs,
     )
-    listeners = _create_listener_sockets(cfg.host, cfg.port)
+    listeners = _create_listener_sockets_with_fallback(cfg.host, cfg.port)
+    bound_addresses = ", ".join(str(listener.getsockname()[0]) for listener in listeners)
+    logger.info("Netmon_UI backend listening on %s:%s", bound_addresses, cfg.port)
     try:
         uvicorn.Server(config).run(sockets=listeners)
     finally:
