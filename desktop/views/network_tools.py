@@ -33,8 +33,8 @@ class TopologyView(BaseView):
         self.page_layout.addLayout(hdr)
 
         self.lbl_note = QtWidgets.QLabel(
-            "Solid lines indicate verified switch/WAN links; dashed lines indicate logical L3 gateway segments. "
-            "Scroll to zoom, drag to pan, and click any device node to open its 9-tab Device Details inspector."
+            "Blueprint view: solid cyan lines indicate verified links; dashed lines indicate logical gateway segments. "
+            "Scroll to zoom, drag to pan, and click a device node to inspect it."
         )
         self.lbl_note.setObjectName("MutedText")
         self.lbl_note.setWordWrap(True)

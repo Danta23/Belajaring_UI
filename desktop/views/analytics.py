@@ -38,6 +38,23 @@ def _short_timestamp(value: Any) -> str:
     return str(value or "").replace("T", " ")[:19]
 
 
+def _activity_pairing_guidance(
+    devices: List[Dict[str, Any]], consent_field: str, activity_name: str
+) -> str:
+    paired = [device for device in devices if device.get("agent_paired")]
+    if not paired:
+        return (
+            f"No {activity_name} data source is paired. Open Devices, choose "
+            "Pair Endpoint Agent, and opt in to this activity."
+        )
+    if not any(device.get(consent_field) for device in paired):
+        return (
+            f"Paired agents are present, but {activity_name} tracking is not enabled. "
+            "Enable its consent in the device settings."
+        )
+    return ""
+
+
 class ApplicationAnalyticsView(BaseView):
     """5. Foreground Application Usage Statistics & Rankings."""
 
@@ -102,10 +119,17 @@ class ApplicationAnalyticsView(BaseView):
         self.tbl_live.setMinimumHeight(130)
         live_card.body_layout().addWidget(self.tbl_live)
         self.page_layout.addWidget(live_card)
+        self.lbl_empty_data = QtWidgets.QLabel()
+        self.lbl_empty_data.setObjectName("MutedText")
+        self.lbl_empty_data.setWordWrap(True)
+        self.lbl_empty_data.hide()
+        self.page_layout.addWidget(self.lbl_empty_data)
         self._live_by_device: Dict[int, Dict[str, Any]] = {}
         self._analytics_request_in_flight = False
         self._analytics_refresh_pending = False
         self._devices_loaded = False
+        self._activity_devices: List[Dict[str, Any]] = []
+        self._history_has_data = False
         self._refresh_timer = QtCore.QTimer(self)
         self._refresh_timer.setSingleShot(True)
         self._refresh_timer.setInterval(250)
@@ -197,6 +221,7 @@ class ApplicationAnalyticsView(BaseView):
 
     def _populate_devices(self, res: Dict[str, Any]) -> None:
         self._devices_loaded = True
+        self._activity_devices = res.get("items", [])
         cur = self.cmb_device.currentData()
         self.cmb_device.blockSignals(True)
         self.cmb_device.clear()
@@ -207,6 +232,8 @@ class ApplicationAnalyticsView(BaseView):
         if idx >= 0:
             self.cmb_device.setCurrentIndex(idx)
         self.cmb_device.blockSignals(False)
+        self._update_empty_data_message()
+        self._render_live_activity()
 
     def apply_live_activity(self, data: Dict[str, Any]) -> None:
         device_id = data.get("device_id")
@@ -267,8 +294,28 @@ class ApplicationAnalyticsView(BaseView):
         self.lbl_live_status.setText(
             f"Live agent updates · {len(rows)} active device(s)"
             if rows
-            else "No current foreground app. Confirm the agent is online and app monitoring consent is enabled."
+            else self._source_guidance()
         )
+
+    def _source_guidance(self) -> str:
+        if not self._devices_loaded:
+            return "Checking paired agents and application consent…"
+        return _activity_pairing_guidance(
+            self._activity_devices, "monitoring_app_enabled", "application"
+        ) or "No current foreground app. Check that a consent-enabled agent is online and syncing."
+
+    def _update_empty_data_message(self) -> None:
+        if self._history_has_data:
+            self.lbl_empty_data.hide()
+            return
+        if not self._devices_loaded:
+            message = "No application sessions in this period yet. Checking paired agents and consent…"
+        else:
+            message = _activity_pairing_guidance(
+                self._activity_devices, "monitoring_app_enabled", "application"
+            ) or "No application history in this period yet. Keep the consent-enabled agent online; sessions are added as it syncs."
+        self.lbl_empty_data.setText(message)
+        self.lbl_empty_data.show()
 
     def _on_analytics_error(self, error: str) -> None:
         self.status_message.emit(f"Application analytics refresh failed: {error}")
@@ -282,6 +329,8 @@ class ApplicationAnalyticsView(BaseView):
 
     def _apply_data(self, data: Dict[str, Any]) -> None:
         rankings = data.get("rankings", [])
+        self._history_has_data = bool(rankings or data.get("sessions"))
+        self._update_empty_data_message()
         self.kpi_total.set_value(_fmt_dur(data.get("total_foreground_seconds", 0.0)), f"Period: {data.get('period')}")
         self.kpi_avg.set_value(_fmt_dur(data.get("average_daily_seconds", 0.0)), "Daily average")
         if rankings:
@@ -364,7 +413,15 @@ class WebsiteAnalyticsView(BaseView):
         self.tbl_live.setMinimumHeight(130)
         live_card.body_layout().addWidget(self.tbl_live)
         self.page_layout.addWidget(live_card)
+        self.lbl_empty_data = QtWidgets.QLabel()
+        self.lbl_empty_data.setObjectName("MutedText")
+        self.lbl_empty_data.setWordWrap(True)
+        self.lbl_empty_data.hide()
+        self.page_layout.addWidget(self.lbl_empty_data)
         self._live_by_device: Dict[int, Dict[str, Any]] = {}
+        self._devices_loaded = False
+        self._activity_devices: List[Dict[str, Any]] = []
+        self._history_has_data = False
         self._analytics_request_in_flight = False
         self._analytics_refresh_pending = False
         self._refresh_timer = QtCore.QTimer(self)
@@ -462,6 +519,12 @@ class WebsiteAnalyticsView(BaseView):
             self._analytics_refresh_pending = True
             return
         self._analytics_request_in_flight = True
+        if not self._devices_loaded:
+            run_async(
+                lambda: self.api.list_devices(page_size=200),
+                on_success=self._populate_activity_devices,
+                on_error=lambda _err: None,
+            )
         params = {
             "period": self.cmb_period.currentText(),
             "domain": self.ed_domain.text().strip() or None,
@@ -473,6 +536,12 @@ class WebsiteAnalyticsView(BaseView):
             on_success=self._apply_data,
             on_error=self._on_analytics_error,
         )
+
+    def _populate_activity_devices(self, res: Dict[str, Any]) -> None:
+        self._activity_devices = res.get("items", [])
+        self._devices_loaded = True
+        self._update_empty_data_message()
+        self._render_live_activity()
 
     def apply_live_activity(self, data: Dict[str, Any]) -> None:
         device_id = data.get("device_id")
@@ -538,8 +607,28 @@ class WebsiteAnalyticsView(BaseView):
         self.lbl_live_status.setText(
             f"Live browser updates · {len(rows)} active device(s)"
             if rows
-            else "No current browser activity. Confirm the extension, agent, and web-tracking consent are enabled."
+            else self._source_guidance()
         )
+
+    def _source_guidance(self) -> str:
+        if not self._devices_loaded:
+            return "Checking paired agents and website-tracking consent…"
+        return _activity_pairing_guidance(
+            self._activity_devices, "monitoring_web_enabled", "website"
+        ) or "No current website activity. Check that the browser extension and consent-enabled agent are online and syncing."
+
+    def _update_empty_data_message(self) -> None:
+        if self._history_has_data:
+            self.lbl_empty_data.hide()
+            return
+        if not self._devices_loaded:
+            message = "No browser visits in this period yet. Checking paired agents and consent…"
+        else:
+            message = _activity_pairing_guidance(
+                self._activity_devices, "monitoring_web_enabled", "website"
+            ) or "No browser visit history in this period yet. Confirm the supported browser extension is enabled. DNS estimates below are separate from confirmed visits."
+        self.lbl_empty_data.setText(message)
+        self.lbl_empty_data.show()
 
     def _on_analytics_error(self, error: str) -> None:
         self.status_message.emit(f"Website analytics refresh failed: {error}")
@@ -555,6 +644,8 @@ class WebsiteAnalyticsView(BaseView):
         if data.get("privacy_notice"):
             self.lbl_privacy.setText(data["privacy_notice"])
         rankings = data.get("rankings", [])
+        self._history_has_data = bool(rankings)
+        self._update_empty_data_message()
         self.chart_bar.set_items(
             [(r["domain"], r["active_duration_seconds"], f"{r['visits']}v / {_fmt_dur(r['active_duration_seconds'])}") for r in rankings]
         )
