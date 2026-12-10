@@ -6,10 +6,10 @@ import shutil
 import subprocess
 import urllib.parse
 
-from PyQt5.QtCore import QEasingCurve, QPropertyAnimation, QProcess, Qt, QUrl, pyqtSignal, QRect, QParallelAnimationGroup, QSequentialAnimationGroup
+from PyQt5.QtCore import QEasingCurve, QPropertyAnimation, QProcess, Qt, QUrl, pyqtSignal, QRect
 from PyQt5.QtGui import QPixmap
 from PyQt5.QtWidgets import (
-    QApplication, QCheckBox, QFrame, QGraphicsOpacityEffect, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+    QApplication, QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
     QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QStackedWidget,
     QVBoxLayout, QWidget,
 )
@@ -302,7 +302,7 @@ class ExamPage(QWidget):
         self.shell.readyReadStandardOutput.connect(self._stdout)
         self.shell.readyReadStandardError.connect(self._stderr)
         self.input.returnPressed.connect(self.send_line)
-        self.shell.finished.connect(lambda *_: self.console.appendPlainText("\n[terminal closed]"))
+        self.shell.finished.connect(self._shell_finished)
 
     def start_shell(self):
         if self.shell.state() != QProcess.NotRunning:
@@ -319,6 +319,19 @@ class ExamPage(QWidget):
         else:
             self.shell.start(shutil.which("bash") or "/bin/sh", ["-i"])
         self.console.appendPlainText("Terminal session started. This is your normal user shell, not a security sandbox.\n")
+
+    def stop_shell(self):
+        if self.shell.state() == QProcess.NotRunning:
+            return
+        self.shell.write(b"exit\n")
+        if not self.shell.waitForFinished(1200):
+            self.shell.terminate()
+        if self.shell.state() != QProcess.NotRunning and not self.shell.waitForFinished(800):
+            self.shell.kill()
+            self.shell.waitForFinished(800)
+
+    def _shell_finished(self, *_):
+        self.console.appendPlainText("\n[terminal closed]")
 
     def send_line(self):
         if self.shell.state() == QProcess.NotRunning:
@@ -431,6 +444,9 @@ class MainWindow(QMainWindow):
             self.avatar.setPixmap(pixmap.scaled(42, 42, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation))
 
     def show_page(self, index, animate=True):
+        previous_index = self.pages.currentIndex()
+        if previous_index == 1 and index != 1:
+            self.exam.stop_shell()
         self.nav_buttons[index].setChecked(True)
         button = self.nav_buttons[index]
         self.nav_indicator.raise_()
@@ -442,35 +458,14 @@ class MainWindow(QMainWindow):
         nav.setStartValue(self.nav_indicator.geometry())
         nav.setEndValue(end_geometry)
         self.nav_indicator.setGeometry(end_geometry) if not animate else None
-        if not animate:
-            self.pages.setCurrentIndex(index)
-            if index == 1:
-                self.exam.start_shell()
-            nav.start(QPropertyAnimation.DeleteWhenStopped)
-            return
-        effect = QGraphicsOpacityEffect(self.pages)
-        effect.setOpacity(1.0)
-        self.pages.setGraphicsEffect(effect)
-        leave = QPropertyAnimation(effect, b"opacity")
-        leave.setDuration(95)
-        leave.setStartValue(1.0)
-        leave.setEndValue(0.72)
-        leave.setEasingCurve(QEasingCurve.InOutQuad)
-        enter = QPropertyAnimation(effect, b"opacity")
-        enter.setDuration(150)
-        enter.setStartValue(0.72)
-        enter.setEndValue(1.0)
-        enter.setEasingCurve(QEasingCurve.OutCubic)
-        sequence = QSequentialAnimationGroup()
-        sequence.addAnimation(leave)
-        sequence.addAnimation(enter)
-        leave.finished.connect(lambda: self.pages.setCurrentIndex(index))
-        leave.finished.connect(lambda: self.exam.start_shell() if index == 1 else None)
-        sequence.finished.connect(lambda: self.pages.setGraphicsEffect(None))
-        group = QParallelAnimationGroup(self)
-        group.addAnimation(nav)
-        group.addAnimation(sequence)
-        group.start(QParallelAnimationGroup.DeleteWhenStopped)
+        self.pages.setCurrentIndex(index)
+        if index == 1:
+            self.exam.start_shell()
+        nav.start(QPropertyAnimation.DeleteWhenStopped)
+
+    def closeEvent(self, event):
+        self.exam.stop_shell()
+        super().closeEvent(event)
 
     def toggle_theme(self):
         self.light_theme = not self.light_theme

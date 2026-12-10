@@ -4,7 +4,7 @@ from PyQt5.QtGui import QColor
 
 
 QSS = """
-* { font-family: 'Inter', 'SF Pro Display', 'Segoe UI', sans-serif; color: #eaf1ff; }
+* { font-family: 'SF Pro Display', 'Segoe UI', sans-serif; color: #eaf1ff; }
 QMainWindow, QWidget#root { background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #101827, stop:.55 #18263a, stop:1 #101622); }
 QFrame#sidebar, QFrame#glassCard, QFrame#topbar { background: rgba(26, 39, 59, 228); border: 1px solid rgba(184,211,255,48); border-radius: 18px; }
 QFrame#sidebar { background: rgba(19,30,47,235); }
