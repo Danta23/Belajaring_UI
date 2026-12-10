@@ -4,7 +4,7 @@ Belajaring UI (*Belajar Jaringan*) is a host-native desktop learning lab for und
 
 ## Features
 
-- GitHub OAuth Device Flow sign-in, with session tokens stored in the operating system keychain.
+- GitHub OAuth Device Flow sign-in, with automatic session restore and token refresh through the operating system credential store.
 - Circular GitHub avatar, username, and lesson progress.
 - Guided exercises for routing, DNS, and private lab scanning; progress is stored locally in `~/.belajaring_ui/progress.json`.
 - Non-blocking `QProcess` wrappers for Nmap, TShark, gping, and speedtest-cli.
@@ -71,7 +71,7 @@ If your shell says `python3` is missing, install Python 3 first and reopen Termi
 
 ## GitHub sign-in setup
 
-Create a GitHub App or OAuth App and enable **Device Flow**. For a GitHub App, open **Optional features** in its Developer settings and enable Device Flow. For an OAuth App, enable Device Flow on the app's settings page. Put the app's **Client ID** in `.env`:
+Create a GitHub OAuth App, enable **Device Flow** in its settings, and put the app's **Client ID** in `.env`:
 
 ```dotenv
 GITHUB_CLIENT_ID=your_client_id
@@ -87,7 +87,7 @@ Device Flow uses only the Client ID; this app never reads or sends a client secr
 
 On Windows, use `\.venv\Scripts\python.exe main.py` instead.
 
-The OAuth verification page opens and the app displays a one-time code. Approving it signs you in. The token stays in the OS keychain; `.env` is local configuration and should not be committed.
+The verification page opens and the app displays a one-time code. Approving it saves the access token and rotating refresh token in the operating system's secure credential store. Belajaring UI restores the session at startup and refreshes expiring tokens automatically; you may need to sign in again if the refresh token expires or you revoke access. On macOS this uses Keychain, on Windows Credential Locker, and on Linux a Secret Service or KWallet backend. `.env` is local configuration and should not be committed.
 
 ## Optional tools
 

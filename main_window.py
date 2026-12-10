@@ -75,22 +75,21 @@ class LoginWindow(QWidget):
         layout.addStretch(1)
         layout.addWidget(card)
         layout.addStretch(1)
-        if not client_id():
-            self.status.setText("Add GITHUB_CLIENT_ID to .env (see README), then restart Belajaring UI.")
-            self.login_button.setEnabled(False)
-        else:
-            self.status.setText("Checking for a saved GitHub session…")
-            self.login_button.setEnabled(False)
-            self.session_worker = ExistingSession()
-            self.session_worker.checked.connect(self._session_checked)
-            self.session_worker.start()
+        self.status.setText("Restoring your saved sign-in…")
+        self.login_button.setEnabled(False)
+        self.session_worker = ExistingSession()
+        self.session_worker.checked.connect(self._session_checked)
+        self.session_worker.start()
 
     def _session_checked(self, user):
         if user:
             self.authenticated.emit(user)
             self.close()
+        elif not client_id():
+            self.status.setText("Add GITHUB_CLIENT_ID to .env (see README), then restart Belajaring UI.")
+            self.login_button.setEnabled(False)
         else:
-            self.status.setText("Sign in to begin. The session token is stored in your OS keychain.")
+            self.status.setText("Sign in to save your session securely in your OS keychain.")
             self.login_button.setEnabled(True)
 
     def begin_login(self):

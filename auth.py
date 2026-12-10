@@ -10,6 +10,84 @@ from PyQt5.QtCore import QThread, pyqtSignal
 
 
 SERVICE = "Belajaring_UI.GitHub"
+SESSION_SLOT = "session"
+LEGACY_TOKEN_SLOT = "access_token"
+
+
+class InvalidSession(Exception):
+    """The saved refresh token was rejected and a new sign-in is required."""
+
+
+def _public_profile(user):
+    return {key: user[key] for key in ("login", "avatar_url", "name", "html_url") if user.get(key)}
+
+
+def _save_session(session):
+    # Keep the bearer and rotating refresh token together in the OS keychain.
+    keyring.set_password(SERVICE, SESSION_SLOT, json.dumps(session))
+
+
+def _load_session():
+    raw = keyring.get_password(SERVICE, SESSION_SLOT)
+    if raw:
+        try:
+            session = json.loads(raw)
+            if isinstance(session, dict) and session.get("access_token"):
+                return session
+        except json.JSONDecodeError:
+            pass
+    # Migrate sessions saved by older versions of Belajaring UI.
+    token = keyring.get_password(SERVICE, LEGACY_TOKEN_SLOT)
+    return {"access_token": token} if token else None
+
+
+def _clear_session():
+    for username in (SESSION_SLOT, LEGACY_TOKEN_SLOT):
+        try:
+            keyring.delete_password(SERVICE, username)
+        except Exception:
+            pass
+
+
+def _persist_token_response(result, previous=None, profile=None):
+    session = dict(previous or {})
+    session["access_token"] = result["access_token"]
+    if result.get("refresh_token"):
+        session["refresh_token"] = result["refresh_token"]
+    elif result.get("expires_in"):
+        session.pop("refresh_token", None)
+    if result.get("expires_in"):
+        session["expires_at"] = int(time.time()) + int(result["expires_in"])
+    else:
+        session.pop("expires_at", None)
+    if result.get("refresh_token_expires_in"):
+        session["refresh_expires_at"] = int(time.time()) + int(result["refresh_token_expires_in"])
+    if profile:
+        session["profile"] = _public_profile(profile)
+    _save_session(session)
+    return session
+
+
+def _refresh_session(session, client_id_value):
+    try:
+        result = api_request("https://github.com/login/oauth/access_token", {
+            "client_id": client_id_value,
+            "grant_type": "refresh_token",
+            "refresh_token": session["refresh_token"],
+        })
+    except urllib.error.HTTPError as exc:
+        try:
+            payload = json.loads(exc.read().decode("utf-8", errors="replace"))
+        except json.JSONDecodeError:
+            payload = {}
+        if payload.get("error") in {"bad_refresh_token", "invalid_grant"}:
+            raise InvalidSession from None
+        raise
+    if result.get("error"):
+        if result["error"] in {"bad_refresh_token", "invalid_grant"}:
+            raise InvalidSession
+        raise RuntimeError(result.get("error_description", result["error"]))
+    return _persist_token_response(result, previous=session)
 
 
 def api_request(url, data=None, token=None):
@@ -33,11 +111,11 @@ def github_error(exc):
     error = payload.get("error", "")
     description = payload.get("error_description", "")
     if error in {"incorrect_client_credentials", "bad_verification_code", "device_flow_disabled", "unsupported_grant_type", "unauthorized_client"}:
-        return "GitHub rejected the device-code request. Check GITHUB_CLIENT_ID, then enable Device Flow for this GitHub App under Optional features (or enable it in OAuth App settings). This app does not use a client secret."
+        return "GitHub rejected the device-code request. Check GITHUB_CLIENT_ID and enable Device Flow in this OAuth App's settings. This app does not use a client secret."
     if description:
         return f"GitHub sign-in failed: {description}"
     if error:
-        return f"GitHub sign-in failed ({error}). Check the Client ID and Device Flow setting in your GitHub App or OAuth App settings."
+        return f"GitHub sign-in failed ({error}). Check the Client ID and Device Flow setting in your OAuth App settings."
     return f"GitHub sign-in failed (HTTP {getattr(exc, 'code', 'error')}). Check GITHUB_CLIENT_ID and enable Device Flow for this app."
 
 
@@ -55,7 +133,7 @@ class GitHubDeviceLogin(QThread):
             try:
                 device = api_request("https://github.com/login/device/code", {
                     "client_id": self.client_id,
-                    "scope": "read:user",
+                    "scope": "read:user offline_access",
                 })
             except urllib.error.HTTPError as exc:
                 raise RuntimeError(github_error(exc)) from None
@@ -78,7 +156,10 @@ class GitHubDeviceLogin(QThread):
                 if result.get("access_token"):
                     token = result["access_token"]
                     user = api_request("https://api.github.com/user", token=token)
-                    keyring.set_password(SERVICE, "access_token", token)
+                    try:
+                        _persist_token_response(result, profile=user)
+                    except Exception as exc:
+                        raise RuntimeError("GitHub sign-in succeeded, but Belajaring UI could not save the session to your OS keychain. Check that your keychain or Secret Service is unlocked and available.") from exc
                     self.done.emit(user)
                     return
                 error = result.get("error")
@@ -119,26 +200,49 @@ class ExistingSession(QThread):
 
 def saved_user():
     try:
-        token = keyring.get_password(SERVICE, "access_token")
+        session = _load_session()
     except Exception:
         return None
-    if not token:
+    if not session:
         return None
+    profile = session.get("profile")
     try:
-        return api_request("https://api.github.com/user", token=token)
-    except Exception:
-        try:
-            keyring.delete_password(SERVICE, "access_token")
-        except Exception:
-            pass
+        if session.get("expires_at") and session["expires_at"] <= int(time.time()) + 60:
+            if not session.get("refresh_token"):
+                _clear_session()
+                return None
+            session = _refresh_session(session, client_id())
+        user = api_request("https://api.github.com/user", token=session["access_token"])
+        session["profile"] = _public_profile(user)
+        _save_session(session)
+        return user
+    except InvalidSession:
+        _clear_session()
         return None
+    except urllib.error.HTTPError as exc:
+        if exc.code == 401:
+            if session.get("refresh_token"):
+                try:
+                    session = _refresh_session(session, client_id())
+                    user = api_request("https://api.github.com/user", token=session["access_token"])
+                    session["profile"] = _public_profile(user)
+                    _save_session(session)
+                    return user
+                except InvalidSession:
+                    _clear_session()
+                    return None
+                except Exception:
+                    return profile
+            _clear_session()
+            return None
+        return profile
+    except Exception:
+        # Keep the keychain session through temporary offline/API failures.
+        return profile
 
 
 def logout():
-    try:
-        keyring.delete_password(SERVICE, "access_token")
-    except Exception:
-        pass
+    _clear_session()
 
 
 def client_id():
